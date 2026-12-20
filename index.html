@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>گوشه — آزمایش اتصال</title>
+<style>
+@font-face { font-family: "Vazirmatn"; src: url("/fonts/Vazirmatn-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Vazirmatn"; src: url("/fonts/Vazirmatn-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+:root { --bg:#f6efe3; --ink:#2b2320; --card:#fffaf2; --ok:#2f8f5b; --bad:#c2412d; --wait:#9a8c7a; --accent:#1f6f78; }
+* { box-sizing: border-box; }
+body { margin:0; font-family:"Vazirmatn", Tahoma, sans-serif; background:var(--bg); color:var(--ink); font-size:19px; line-height:1.7; }
+main { max-width:520px; margin:0 auto; padding:24px 16px 48px; }
+h1 { font-size:26px; margin:8px 0 4px; }
+.sub { color:#6b5d52; margin:0 0 20px; font-size:16px; }
+.card { background:var(--card); border-radius:18px; padding:8px 18px; box-shadow:0 2px 0 #e4d6c0; }
+.row { display:flex; align-items:center; gap:14px; padding:14px 0; border-bottom:1px solid #eee2cf; }
+.row:last-child { border-bottom:0; }
+.mark { width:44px; height:44px; border-radius:50%; display:grid; place-items:center; font-size:26px; font-weight:700; color:#fff; background:var(--wait); flex:none; }
+.ok .mark { background:var(--ok); } .bad .mark { background:var(--bad); }
+.label { flex:1; } .detail { font-size:14px; color:#7a6b5e; }
+.vpn { margin:22px 0 8px; font-weight:700; }
+.choices { display:flex; gap:10px; }
+button { font-family:inherit; font-size:20px; font-weight:700; border:0; border-radius:14px; padding:14px 18px; min-height:56px; cursor:pointer; }
+.choice { flex:1; background:#efe3cf; color:var(--ink); }
+.choice[aria-pressed="true"] { background:var(--accent); color:#fff; }
+.big { width:100%; margin-top:18px; background:var(--accent); color:#fff; }
+.ghost { width:100%; margin-top:10px; background:transparent; color:var(--accent); border:2px solid var(--accent); }
+#copied { text-align:center; color:var(--ok); font-weight:700; min-height:32px; margin-top:8px; }
+textarea { position:fixed; top:-1000px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>اگر این صفحه را می‌بینید، کار می‌کند</h1>
+  <p class="sub">چند ثانیه صبر کنید تا سه آزمایش زیر تمام شوند.</p>
+
+  <div class="card">
+    <div class="row" id="c-page"><div class="mark">…</div><div class="label">۱. صفحه باز شد<div class="detail"></div></div></div>
+    <div class="row" id="c-ws"><div class="mark">…</div><div class="label">۲. اتصال زنده (وب‌سوکت)<div class="detail"></div></div></div>
+    <div class="row" id="c-poll"><div class="mark">…</div><div class="label">۳. اتصال معمولی (درخواست HTTP)<div class="detail"></div></div></div>
+  </div>
+
+  <div class="vpn">الان فیلترشکن (VPN) روشن است؟</div>
+  <div class="choices">
+    <button class="choice" data-vpn="بله" aria-pressed="false">بله، روشن است</button>
+    <button class="choice" data-vpn="خیر" aria-pressed="false">نه، خاموش است</button>
+  </div>
+
+  <button class="big" id="copy">کپی کردن نتیجه</button>
+  <div id="copied"></div>
+  <button class="ghost" id="retry">دوباره امتحان کن</button>
+  <p class="sub" style="margin-top:20px">بعد از کپی، نتیجه را در واتساپ یا تلگرام برای من بفرستید.</p>
+</main>
+
+<script>
+(function () {
+  var fa = function (s) { return String(s).replace(/[0-9]/g, function (d) { return "۰۱۲۳۴۵۶۷۸۹"[d]; }); };
+  var results = {};
+  var vpn = "نامشخص";
+  var TIMEOUT = 12000;
+
+  function set(id, ok, detail) {
+    var el = document.getElementById(id);
+    el.className = "row " + (ok ? "ok" : "bad");
+    el.querySelector(".mark").textContent = ok ? "✓" : "✗";
+    el.querySelector(".detail").textContent = detail || "";
+    results[id] = { ok: ok, detail: detail || "" };
+  }
+  function reset(id) {
+    var el = document.getElementById(id);
+    el.className = "row";
+    el.querySelector(".mark").textContent = "…";
+    el.querySelector(".detail").textContent = "";
+    delete results[id];
+  }
+
+  function testWS() {
+    return new Promise(function (resolve) {
+      var start = Date.now(), done = false, ws;
+      function finish(ok, d) { if (done) return; done = true; try { ws && ws.close(); } catch (e) {} set("c-ws", ok, d); resolve(); }
+      var timer = setTimeout(function () { finish(false, "بعد از " + fa(TIMEOUT / 1000) + " ثانیه جوابی نیامد"); }, TIMEOUT);
+      try {
+        ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/ws");
+      } catch (e) { clearTimeout(timer); return finish(false, "ساخته نشد"); }
+      ws.onopen = function () { ws.send(JSON.stringify({ type: "ping", id: 1 })); };
+      ws.onmessage = function (ev) {
+        try { var m = JSON.parse(ev.data); } catch (e) { return; }
+        if (m.type === "pong") { clearTimeout(timer); finish(true, fa(Date.now() - start) + " میلی‌ثانیه"); }
+      };
+      ws.onerror = function () { clearTimeout(timer); finish(false, "خطا در اتصال"); };
+      ws.onclose = function () { clearTimeout(timer); finish(false, "اتصال قطع شد"); };
+    });
+  }
+
+  function testPoll() {
+    var start = Date.now();
+    var ctrl = window.AbortController ? new AbortController() : null;
+    var timer = setTimeout(function () { ctrl && ctrl.abort(); }, TIMEOUT);
+    return fetch("/api/poll?t=" + start, { cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        clearTimeout(timer);
+        if (j && j.pong) set("c-poll", true, fa(Date.now() - start) + " میلی‌ثانیه" + (j.colo ? " — " + j.colo : ""));
+        else set("c-poll", false, "جواب نامعتبر");
+      })
+      .catch(function () { clearTimeout(timer); set("c-poll", false, "جوابی نیامد"); });
+  }
+
+  function run() {
+    reset("c-ws"); reset("c-poll");
+    set("c-page", true, "");
+    return Promise.all([testWS(), testPoll()]);
+  }
+
+  function report() {
+    var m = function (id) { var r = results[id]; return !r ? "…" : (r.ok ? "✓" : "✗") + (r.detail ? " (" + r.detail + ")" : ""); };
+    return [
+      "نتیجه آزمایش گوشه",
+      "آدرس: " + location.host,
+      "فیلترشکن: " + vpn,
+      "۱. صفحه: " + m("c-page"),
+      "۲. وب‌سوکت: " + m("c-ws"),
+      "۳. HTTP: " + m("c-poll"),
+      "زمان: " + new Date().toISOString(),
+      "مرورگر: " + navigator.userAgent
+    ].join("\n");
+  }
+
+  function copy(text) {
+    var msg = document.getElementById("copied");
+    function fallback() {
+      var ta = document.createElement("textarea");
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      var ok = false; try { ok = document.execCommand("copy"); } catch (e) {}
+      document.body.removeChild(ta);
+      msg.textContent = ok ? "کپی شد ✓" : "کپی نشد. لطفاً از صفحه عکس بگیرید.";
+    }
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(function () { msg.textContent = "کپی شد ✓"; }, fallback);
+    } else fallback();
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll(".choice"), function (b) {
+    b.addEventListener("click", function () {
+      vpn = b.getAttribute("data-vpn");
+      Array.prototype.forEach.call(document.querySelectorAll(".choice"), function (o) { o.setAttribute("aria-pressed", o === b ? "true" : "false"); });
+    });
+  });
+  document.getElementById("copy").addEventListener("click", function () { copy(report()); });
+  document.getElementById("retry").addEventListener("click", function () { document.getElementById("copied").textContent = ""; run(); });
+
+  run();
+})();
+</script>
+</body>
+</html>
