@@ -1,5 +1,5 @@
 import * as R from "./rules.js";
-import { T, LANG, digits, langSwitchHTML, wireLangSwitch } from "./i18n.js?v=13";
+import { T, LANG, digits, langSwitchHTML, wireLangSwitch } from "./i18n.js?v=14";
 import { voice, joinVoice, leaveVoice, setMic } from "./voice.js?v=13";
 
 // ---------------------------------------------------------------------------
