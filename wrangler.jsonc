@@ -1,0 +1,14 @@
+{
+  "name": "gusheh",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "PINGER", "class_name": "Pinger" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Pinger"] }]
+}
