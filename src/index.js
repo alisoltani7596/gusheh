@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { newGame, applyMove, controllerSeat, seatScores } from "../public/js/rules.js";
+import { newGame, applyMove, controllerSeat, seatScores, chooseBotMove, BOT_LEVELS } from "../public/js/rules.js";
 
 // Pages that may call this API from another origin (the game is also served from GitHub Pages).
 const ALLOWED_ORIGINS = ["https://alisoltani7596.github.io"];
@@ -7,6 +7,8 @@ const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I/L
 const CODE_RE = /^[A-HJKMNP-Z2-9]{6}$/;
 const ROOM_TTL_MS = 120 * 24 * 3600 * 1000; // rooms vanish after 4 months without activity
 const ONLINE_MS = 25000;
+const BOT_DELAY_MS = 1300; // pause before a bot moves, so people can follow along
+const BOT_NAMES = ["ربات ۱", "ربات ۲", "ربات ۳"];
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -35,11 +37,27 @@ export class Room extends DurableObject {
     this.room.version++;
     this.room.updated = Date.now();
     await this.ctx.storage.put("room", this.room);
-    await this.ctx.storage.setAlarm(Date.now() + ROOM_TTL_MS);
+    // One alarm does both jobs: the next bot move, or deleting the room after long inactivity.
+    await this.ctx.storage.setAlarm(Date.now() + (this.botToMove() ? BOT_DELAY_MS : ROOM_TTL_MS));
     this.broadcast();
   }
 
+  botToMove() {
+    const r = this.room;
+    if (!r || r.phase !== "playing" || !r.game || r.game.over) return false;
+    const p = r.players[controllerSeat(r.game)];
+    return !!(p && p.bot);
+  }
+
   async alarm() {
+    if (this.botToMove()) {
+      const g = this.room.game;
+      const mv = chooseBotMove(g, this.room.botLevel || "medium");
+      if (mv) applyMove(g, controllerSeat(g), mv);
+      if (g.over) this.room.phase = "over";
+      await this.save();
+      return;
+    }
     if (this.room && Date.now() - this.room.updated < ROOM_TTL_MS - 60000) return;
     await this.ctx.storage.deleteAll();
     this.room = null;
@@ -52,6 +70,7 @@ export class Room extends DurableObject {
   }
 
   isOnline(seat) {
+    if (this.room.players[seat] && this.room.players[seat].bot) return true;
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment();
       if (a && a.seat === seat) return true;
@@ -67,7 +86,7 @@ export class Room extends DurableObject {
       version: r.version,
       phase: r.phase,
       you: seat,
-      players: r.players.map((p, i) => ({ name: p.name, online: this.isOnline(i) })),
+      players: r.players.map((p, i) => ({ name: p.name, bot: !!p.bot, online: this.isOnline(i) })),
       game: g && {
         playerCount: g.playerCount,
         board: g.board,
@@ -84,6 +103,7 @@ export class Room extends DurableObject {
         log: g.log.slice(-8),
       },
       round: r.round,
+      settings: { botLevel: r.botLevel || "medium", hints: r.hints !== false },
     };
   }
 
@@ -110,6 +130,8 @@ export class Room extends DurableObject {
         players: [],
         game: null,
         round: 1,
+        botLevel: "medium",
+        hints: true,
       };
       await this.save();
       return json({ ok: true, code: this.room.code });
@@ -176,7 +198,7 @@ export class Room extends DurableObject {
       // Take over an existing seat from a new phone (family game: trust by name).
       case "claim": {
         const s = body.seat;
-        if (!Number.isInteger(s) || s < 0 || s >= r.players.length) return { error: "bad-seat" };
+        if (!Number.isInteger(s) || s < 0 || s >= r.players.length || r.players[s].bot) return { error: "bad-seat" };
         const token = crypto.randomUUID();
         r.players[s].tokens = [...r.players[s].tokens.slice(-4), token];
         await this.ctx.storage.put("room", r);
@@ -186,13 +208,48 @@ export class Room extends DurableObject {
       case "leave": {
         if (seat === null || r.phase !== "lobby") return { error: "cannot-leave" };
         r.players.splice(seat, 1);
+        // Keep a person (not a bot) in seat 0 so someone can start; drop bots if no people are left.
+        const people = r.players.filter((p) => !p.bot), bots = r.players.filter((p) => p.bot);
+        r.players = people.length ? [...people, ...bots] : [];
         await this.save();
         return { ok: true, seat: null };
+      }
+
+      // Game creator's settings; can be changed at any time.
+      case "settings": {
+        if (seat !== 0) return { error: "host-only" };
+        if (body.botLevel !== undefined) {
+          if (!BOT_LEVELS.includes(body.botLevel)) return { error: "bad-setting" };
+          r.botLevel = body.botLevel;
+        }
+        if (body.hints !== undefined) r.hints = !!body.hints;
+        await this.save();
+        return { ok: true };
+      }
+
+      case "addBot": {
+        if (seat !== 0) return { error: "host-only" };
+        if (r.phase !== "lobby") return { error: "started" };
+        if (r.players.length >= 4) return { error: "full" };
+        this.addBot();
+        await this.save();
+        return { ok: true };
+      }
+
+      case "removeBot": {
+        if (seat !== 0) return { error: "host-only" };
+        if (r.phase !== "lobby") return { error: "started" };
+        const s = body.seat;
+        if (!Number.isInteger(s) || !r.players[s] || !r.players[s].bot) return { error: "bad-seat" };
+        r.players.splice(s, 1);
+        await this.save();
+        return { ok: true };
       }
 
       case "start": {
         if (seat !== 0) return { error: "host-only" };
         if (r.phase !== "lobby") return { error: "started" };
+        if (body.fill) while (r.players.length < 4) this.addBot(); // empty seats become bots
         if (r.players.length < 2) return { error: "need-players" };
         r.game = newGame(r.players.length);
         r.phase = "playing";
@@ -230,6 +287,12 @@ export class Room extends DurableObject {
       default:
         return { error: "unknown" };
     }
+  }
+
+  addBot() {
+    const used = new Set(this.room.players.filter((p) => p.bot).map((p) => p.name));
+    const name = BOT_NAMES.find((n) => !used.has(n)) || "ربات";
+    this.room.players.push({ name, bot: true, tokens: [] });
   }
 
   async webSocketMessage(ws, message) {
