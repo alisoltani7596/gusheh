@@ -128,3 +128,12 @@ input[type=text]:focus { outline: none; border-color: var(--accent); }
 .illus { display: flex; gap: 10px; justify-content: space-around; text-align: center; font-size: 15px; margin: 10px 0 14px; }
 .illus svg { width: 92px; height: 92px; display: block; margin: 0 auto 4px; }
 .illus .yes { color: var(--ok); font-weight: 700; } .illus .no { color: var(--bad); font-weight: 700; }
+
+/* Settings */
+.settings { display: grid; gap: 12px; }
+.setrow { display: grid; gap: 6px; }
+.seg { display: flex; gap: 6px; }
+.seg .btn { margin: 0; flex: 1; min-height: 50px; font-size: 17px; }
+.seg .btn.on { background: var(--accent); color: #fff; }
+.seg .btn:disabled { opacity: 1; }
+.seg .btn:disabled:not(.on) { opacity: .5; }

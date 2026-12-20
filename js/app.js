@@ -230,9 +230,35 @@ function renderError() {
     <a class="btn primary" href="#">صفحهٔ اول</a></div>`;
 }
 
-function playersList(s) {
-  return `<ul class="players">${s.players.map((p, i) => `<li><span class="dot ${p.online ? "online" : "offline"}"></span>
-    <b>${esc(p.name)}</b>${i === 0 ? `<span class="muted">(سازنده)</span>` : ""}${i === s.you ? `<span class="muted">(شما)</span>` : ""}</li>`).join("")}</ul>`;
+const BOT = "🤖";
+const LEVEL_NAMES = { easy: "آسان", medium: "متوسط", hard: "سخت" };
+const settings = () => (S.state && S.state.settings) || { botLevel: "medium", hints: true };
+const botLabel = () => `(${LEVEL_NAMES[settings().botLevel]})`;
+
+// Game creator's settings: bot level and the board dots. Others see them read-only.
+function settingsHTML(host) {
+  const st = settings();
+  const seg = (key, val, label, on) => `<button class="btn${on ? " on" : ""}" data-set="${key}" data-val="${val}" ${host ? "" : "disabled"}>${label}</button>`;
+  return `<div class="settings">
+    <div class="setrow"><span>هوش ربات‌ها:</span><div class="seg">
+      ${["easy", "medium", "hard"].map((l) => seg("botLevel", l, LEVEL_NAMES[l], st.botLevel === l)).join("")}</div></div>
+    <div class="setrow"><span>نقطه‌های راهنما روی صفحه:</span><div class="seg">
+      ${seg("hints", "1", "روشن", st.hints)}${seg("hints", "0", "خاموش", !st.hints)}</div></div>
+    ${host ? "" : `<p class="muted">فقط سازندهٔ بازی می‌تواند این‌ها را تغییر دهد.</p>`}
+  </div>`;
+}
+function wireSettings(root) {
+  root.querySelectorAll("[data-set]").forEach((b) => (b.onclick = async () => {
+    const key = b.dataset.set, val = key === "hints" ? b.dataset.val === "1" : b.dataset.val;
+    root.querySelectorAll(`[data-set="${key}"]`).forEach((x) => x.classList.toggle("on", x === b));
+    const res = await post(S.code, { type: "settings", [key]: val });
+    if (res.error) alert(errText(res.error)); else setState(res.state);
+  }));
+}
+function playersList(s, canRemoveBots) {
+  return `<ul class="players">${s.players.map((p, i) => `<li>${p.bot ? `<span aria-hidden="true">${BOT}</span>` : `<span class="dot ${p.online ? "online" : "offline"}"></span>`}
+    <b>${esc(p.name)}</b>${p.bot ? `<span class="muted">${botLabel()}</span>` : ""}${i === 0 ? `<span class="muted">(سازنده)</span>` : ""}${i === s.you ? `<span class="muted">(شما)</span>` : ""}
+    ${p.bot && canRemoveBots ? `<button class="btn small" style="margin:0 auto 0 0" data-rmbot="${i}">حذف</button>` : ""}</li>`).join("")}</ul>`;
 }
 
 function renderJoin() {
@@ -250,7 +276,7 @@ function renderJoin() {
       ${full ? `<p>${ERRORS.full}</p>` : `
       <h2>به بازی خوش آمدید</h2>
       <label for="name">اسم شما:</label>
-      <input type="text" id="name" maxlength="20" autocomplete="nickname" value="${esc(store.get("name") || "")}" placeholder="مثلاً: مامان، علی، خاله مریم">
+      <input type="text" id="name" maxlength="20" autocomplete="nickname" value="${esc(store.get("name") || "")}" placeholder="اسم خود را بنویسید">
       <button class="btn primary big" id="join">ورود به بازی</button>
       <p class="muted" id="err"></p>`}
     </div>
@@ -281,7 +307,7 @@ function renderClaim() {
     <div class="brand">${LOGO}<h1>گوشه</h1></div>
     <div class="card"><h2>این بازی شروع شده است</h2>
       <p>اگر قبلاً در این بازی بودید (مثلاً با گوشی دیگری)، روی اسم خودتان بزنید:</p>
-      ${s.players.map((p, i) => `<button class="btn" data-seat="${i}">من ${esc(p.name)} هستم</button>`).join("")}
+      ${s.players.map((p, i) => p.bot ? "" : `<button class="btn" data-seat="${i}">من ${esc(p.name)} هستم</button>`).join("")}
     </div>
     <button class="btn ghost" id="watch">فقط تماشا می‌کنم</button>
   </div>`;
@@ -335,22 +361,31 @@ function renderLobby() {
       <p class="muted">این لینک را بفرستید. هر کس بازش کند و اسمش را بنویسد وارد بازی می‌شود (۲ تا ۴ نفر).</p>
       ${shareButtons(s.code)}
     </div>
-    <div class="card"><h3>بازیکن‌ها (${fa(n)} از ۴)</h3>${playersList(s)}</div>
+    <div class="card"><h3>بازیکن‌ها (${fa(n)} از ۴)</h3>${playersList(s, host)}
+      ${host && n < 4 ? `<button class="btn" id="addBot" style="margin-top:10px">${BOT} افزودن ربات</button>` : ""}</div>
+    <div class="card"><h3>تنظیمات</h3>${settingsHTML(host)}</div>
     ${host
-      ? `<button class="btn primary big" id="start" ${n < 2 ? "disabled" : ""}>شروع بازی با ${fa(n)} نفر</button>
-         ${n < 2 ? `<p class="muted" style="text-align:center">حداقل ۲ نفر لازم است. منتظر بمانید تا بقیه بیایند.</p>` : ""}`
+      ? (n < 4
+          ? `<button class="btn primary big" id="startFill">شروع بازی (${fa(4 - n)} جای خالی با ربات)</button>
+             ${n >= 2 ? `<button class="btn ghost" id="start">شروع با همین ${fa(n)} بازیکن، بدون ربات</button>` : ""}
+             <p class="muted" style="text-align:center">می‌توانید منتظر بمانید تا بقیه بیایند، یا همین الان با ربات‌ها بازی کنید.</p>`
+          : `<button class="btn primary big" id="start">شروع بازی با ${fa(n)} نفر</button>`)
       : `<div class="card"><p>منتظر بمانید تا <b>${esc(s.players[0].name)}</b> بازی را شروع کند.</p></div>`}
     <button class="btn ghost" id="rules">قوانین بازی</button>
     <button class="btn small" id="leave" style="margin:12px auto 0">خروج از این بازی</button>
   </div>`;
   wireShare(app, s.code);
   $("#rules").onclick = showRules;
-  const st = $("#start");
-  if (st) st.onclick = async () => {
-    st.disabled = true;
-    const res = await post(S.code, { type: "start" });
-    if (res.error) { alert(errText(res.error)); st.disabled = false; } else setState(res.state);
-  };
+  const act = (btn, body) => btn && (btn.onclick = async () => {
+    btn.disabled = true;
+    const res = await post(S.code, body);
+    if (res.error) { alert(errText(res.error)); btn.disabled = false; } else setState(res.state);
+  });
+  wireSettings(app);
+  act($("#start"), { type: "start" });
+  act($("#startFill"), { type: "start", fill: true });
+  act($("#addBot"), { type: "addBot" });
+  app.querySelectorAll("[data-rmbot]").forEach((b) => act(b, { type: "removeBot", seat: +b.dataset.rmbot }));
   $("#leave").onclick = async () => {
     if (!confirm("از این بازی خارج می‌شوید؟")) return;
     const res = await post(S.code, { type: "leave" });
@@ -392,6 +427,7 @@ function renderGame() {
         <div class="footer">
           <button class="btn small" id="rulesBtn">قوانین</button>
           <button class="btn small" id="shareBtn">دعوت / لینک</button>
+          <button class="btn small" id="setBtn">تنظیمات</button>
           <a class="btn small" href="#">صفحهٔ اول</a>
         </div>
       </div>
@@ -428,6 +464,7 @@ function renderGame() {
     }));
     $("#rulesBtn").onclick = showRules;
     $("#shareBtn").onclick = showShare;
+    $("#setBtn").onclick = () => { const m = openModal(`<h2>تنظیمات</h2>${settingsHTML(you() === 0)}`); wireSettings(m); };
   }
   const g = game();
   if (!S.trayColor || !myColors().includes(S.trayColor)) S.trayColor = myColors()[0] ?? null;
@@ -454,13 +491,16 @@ function renderTurn() {
     return;
   }
   const color = g.turn, ctrl = g.controller, shared = R.seatOfColor(g.playerCount, color) === -1;
-  const online = S.state.players[ctrl] && S.state.players[ctrl].online;
+  const ctrlP = S.state.players[ctrl] || {};
+  const online = ctrlP.online;
   el.style.background = `var(--c${color})`;
   el.className = "turn" + (myTurn() ? " mine" : "");
   const colorTxt = shared ? `رنگ مشترک ${COLOR_NAMES[color]}` : `رنگ ${COLOR_NAMES[color]}`;
   el.innerHTML = myTurn()
     ? `<span class="sw" style="background:var(--c${color})"></span><div>نوبت شماست!<small>${colorTxt}</small></div>`
-    : `<span class="sw" style="background:var(--c${color})"></span><div>نوبت ${esc(seatName(ctrl))}<small>${colorTxt}${online ? "" : " — الان آنلاین نیست؛ بازی منتظرش می‌ماند"}</small></div>`;
+    : ctrlP.bot
+      ? `<span class="sw" style="background:var(--c${color})"></span><div>نوبت ${BOT} ${esc(seatName(ctrl))} ${botLabel()}<small>${colorTxt} — در حال فکر کردن…</small></div>`
+      : `<span class="sw" style="background:var(--c${color})"></span><div>نوبت ${esc(seatName(ctrl))}<small>${colorTxt}${online ? "" : " — الان آنلاین نیست؛ بازی منتظرش می‌ماند"}</small></div>`;
 }
 
 function renderScores() {
@@ -470,9 +510,9 @@ function renderScores() {
     const active = !g.over && g.controller === i;
     return `<div class="chip${active ? " active" : ""}">
       <span class="cols">${cols.map((c) => `<span class="dot" style="background:var(--c${c})"></span>`).join("")}</span>
-      <span class="nm">${esc(p.name)}${i === s.you ? " (شما)" : ""}</span>
+      <span class="nm">${p.bot ? BOT + " " : ""}${esc(p.name)}${i === s.you ? " (شما)" : ""}</span>
       <span class="sc">${num(g.scores[i])}</span>
-      <span class="dot ${p.online ? "online" : "offline"}" style="width:8px;height:8px"></span>
+      ${p.bot ? "" : `<span class="dot ${p.online ? "online" : "offline"}" style="width:8px;height:8px"></span>`}
     </div>`;
   }).join("");
 }
@@ -480,7 +520,7 @@ function renderScores() {
 function computeHighlights() {
   // Dots: where the selected piece (in its current orientation) can go; faint dots: all corner spots.
   const g = game(), out = new Map();
-  if (!myTurn()) return out;
+  if (!myTurn() || !settings().hints) return out;
   const color = curColor(), first = R.isFirst(g, color);
   const anc = R.anchors(g.board, color, first);
   for (const [r, c] of anc) {
@@ -523,11 +563,13 @@ function renderMsg() {
   if (S.note) { text = S.note; kind = S.noteKind; }
   else if (g.over) text = "بازی تمام شد. امتیازها را پایین ببینید.";
   else if (you() === null) text = "شما در حال تماشای بازی هستید.";
+  else if (!myTurn() && S.state.players[g.controller] && S.state.players[g.controller].bot) text = "ربات دارد حرکتش را می‌زند…";
   else if (!myTurn()) text = `منتظر نوبت ${esc(seatName(g.controller))} بمانید. هر وقت نوبت شما شد، اینجا خبر می‌دهیم.`;
   else if (S.sending) text = "در حال فرستادن حرکت…";
   else if (!S.sel) text = "۱. یک قطعه از پایین انتخاب کنید.";
   else if (!S.pos) {
-    text = computeHighlights().size
+    if (!settings().hints) text = "۲. روی صفحه، جایی که می‌خواهید قطعه برود بزنید.";
+    else text = computeHighlights().size
       ? "۲. روی یکی از نقطه‌های روی صفحه بزنید."
       : "این قطعه در این جهت جا نمی‌شود. «چرخش» یا «آینه» را بزنید یا قطعهٔ دیگری انتخاب کنید.";
   } else {
@@ -621,7 +663,7 @@ function renderOver() {
   el.innerHTML = `<div class="card over"><h2>نتیجهٔ بازی</h2><ol class="rank">${order.map((o, k) => `<li>
       <span>${medals[place[k]] || fa(place[k] + 1)}</span>
       <span class="cols">${R.colorsOfSeat(g.playerCount, o.i).map((c) => `<span class="dot" style="background:var(--c${c});border-radius:3px"></span>`).join("")}</span>
-      <b>${esc(o.p.name)}</b><span>${num(o.sc)}</span></li>`).join("")}</ol>
+      <b>${o.p.bot ? BOT + " " : ""}${esc(o.p.name)}</b><span>${num(o.sc)}</span></li>`).join("")}</ol>
     ${s.you === 0 ? `<button class="btn primary big" id="again">یک دست دیگر!</button>` : `<p class="muted">برای دست بعدی، ${esc(s.players[0].name)} باید «یک دست دیگر» را بزند.</p>`}
   </div>`;
   const again = $("#again");
