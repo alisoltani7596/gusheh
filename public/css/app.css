@@ -137,3 +137,74 @@ input[type=text]:focus { outline: none; border-color: var(--accent); }
 .seg .btn.on { background: var(--accent); color: #fff; }
 .seg .btn:disabled { opacity: 1; }
 .seg .btn:disabled:not(.on) { opacity: .5; }
+
+/* ---------------------------------------------------------------------------
+   Game screen on phones
+   --------------------------------------------------------------------------- */
+.turnrow { display: flex; gap: 8px; }
+.turnrow .turn { flex: 1; min-width: 0; }
+.menu { display: none; width: 52px; flex: none; margin: 0; position: relative; font-size: 24px; padding: 0; }
+.menu.offline::after { content: ""; position: absolute; top: 6px; left: 6px; width: 12px; height: 12px; border-radius: 50%; background: var(--bad); }
+.trayrow { display: grid; gap: 8px; }
+.controls.off, .nudge.off { display: none; }
+.sheet .net { margin-bottom: 12px; }
+
+/* Shared compact pieces for both phone layouts */
+@media (max-width: 899px) and (orientation: portrait), (orientation: landscape) and (max-height: 560px) {
+  .menu { display: flex; min-height: 44px; }
+  .footer, .side > .net { display: none; }
+  .turn { min-height: 44px; font-size: 17px; padding: 4px 10px; gap: 8px; }
+  .turn small { font-size: 12.5px; line-height: 1.35; }
+  .turn .sw { width: 22px; height: 22px; }
+  .scores { grid-template-columns: repeat(var(--np, 4), minmax(0, 1fr)); gap: 4px; }
+  .chip { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 5px; padding: 2px 6px; font-size: 13px; line-height: 1.5; border-radius: 10px; }
+  .chip .extra, .chip .botmark { display: none; }
+  .chip .sc { font-size: 14px; }
+  .msg { min-height: 34px; font-size: 15px; padding: 4px 10px; line-height: 1.45; }
+  .controls { gap: 6px; }
+  .controls .btn { min-height: 48px; font-size: 16px; }
+  .controls .confirm { font-size: 18px; }
+  .nudge { gap: 6px; }
+  .nudge .btn { min-height: 38px; font-size: 19px; }
+  .side { gap: 6px; }
+}
+
+/* A: upright phone. Everything fits on one screen: no page scrolling. */
+@media (max-width: 899px) and (orientation: portrait) {
+  .game { height: 100vh; height: 100dvh; display: flex; flex-direction: column; gap: 6px; padding: 6px 8px; overflow: hidden; }
+  .game.ended { height: auto; overflow: visible; }
+  .top { gap: 6px; }
+  .boardwrap { flex: none; }
+  .board { width: min(calc(100vw - 16px), 560px, calc(100vh - 400px)); width: min(calc(100vw - 16px), 560px, calc(100dvh - 400px)); min-width: 220px; }
+  .controls.off, .nudge.off { display: grid; visibility: hidden; }
+  .msg { min-height: 46px; font-size: 14.5px; }
+  .side { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .game.ended .controls, .game.ended .nudge, .game.ended .trayrow { display: none !important; }
+  /* Pieces: one row you swipe sideways, with the color tabs stacked at its start */
+  .trayrow { display: flex; gap: 6px; flex: 1; min-height: 76px; }
+  .tabs { flex-direction: column; gap: 4px; flex: none; }
+  .tabs:empty { display: none; }
+  .tabs .btn { min-height: 0; flex: 1; width: 64px; font-size: 12.5px; padding: 2px 4px; }
+  .tabs .tl { display: none; }
+  /* As many rows as fit in the space left, then swipe sideways for the rest */
+  .tray { flex: 1; min-width: 0; display: grid; grid-auto-flow: column; grid-template-rows: repeat(auto-fill, 64px); grid-auto-columns: 64px; align-content: center; gap: 6px; padding: 6px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
+  .piece { width: 64px; height: 64px; min-height: 0; padding: 4px; scroll-snap-align: start; }
+  .piece svg { height: 50px; }
+  .tray .empty { grid-row: 1 / -1; width: 100%; font-size: 15px; }
+  .tray:has(.empty) { display: flex; }
+}
+
+/* C: phone turned sideways. Board on the right, everything else in a panel on the left. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .game { max-width: none; height: 100vh; height: 100dvh; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "board top" "board side"; gap: 6px 10px; padding: 6px 10px; overflow: hidden; align-items: stretch; }
+  .game > .top { grid-area: top; }
+  .game > .boardwrap { grid-area: board; align-self: center; }
+  .game > .side { grid-area: side; overflow-y: auto; min-height: 0; display: flex; flex-direction: column; padding-bottom: 6px; }
+  .board { width: calc(100vh - 12px); width: calc(100dvh - 12px); max-width: none; }
+  .turn small { display: inline; margin-inline-start: 6px; }
+  .trayrow { display: flex; flex-direction: column; gap: 6px; }
+  .tabs .btn { min-height: 38px; font-size: 14px; }
+  .tray { grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 6px; padding: 6px; }
+  .piece { min-height: 56px; padding: 4px; }
+  .piece svg { height: 44px; }
+}
