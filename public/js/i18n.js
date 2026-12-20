@@ -96,6 +96,7 @@ const fa = {
   pieceLabel: (n) => `قطعهٔ ${digits(n)} خانه‌ای`,
   tapRotate: "، بزنید تا بچرخد",
   flip: "آینه",
+  rotate: "چرخش",
   connected: "متصل",
   reconnecting: "قطع؛ وصل می‌شویم…",
   again: "یک دست دیگر",
@@ -116,7 +117,7 @@ const fa = {
     <h3>حرکت</h3>
     <ol>
       <li>قطعه را بزنید؛ دوباره بزنید تا بچرخد؛ ⇋ آینه.</li>
-      <li>جایش را روی صفحه بزنید، بعد «✓ تأیید».</li>
+      <li>جایش را روی صفحه بزنید. کنار قطعه: ⟳ چرخش، ⇋ آینه، ✕ برداشتن، ✓ گذاشتن.</li>
       <li>صفحهٔ کوچک؟ دکمهٔ ＋ یا باز کردن دو انگشت روی صفحه.</li>
     </ol>`,
 };
@@ -210,6 +211,7 @@ const en = {
   pieceLabel: (n) => `${n}-square piece`,
   tapRotate: ", tap to rotate",
   flip: "Flip",
+  rotate: "Rotate",
   connected: "Connected",
   reconnecting: "Offline; reconnecting…",
   again: "Play again",
@@ -230,7 +232,7 @@ const en = {
     <h3>How to move</h3>
     <ol>
       <li>Tap a piece; tap it again to rotate; ⇋ flips it.</li>
-      <li>Tap where it goes on the board, then “✓ Place”.</li>
+      <li>Tap where it goes. Around the piece: ⟳ rotate, ⇋ flip, ✕ take back, ✓ place.</li>
       <li>Small board? Use ＋ or spread two fingers on it.</li>
     </ol>`,
 };

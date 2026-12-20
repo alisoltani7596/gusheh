@@ -1,5 +1,5 @@
 import * as R from "./rules.js";
-import { T, LANG, digits, langSwitchHTML, wireLangSwitch } from "./i18n.js?v=14";
+import { T, LANG, digits, langSwitchHTML, wireLangSwitch } from "./i18n.js?v=15";
 import { voice, joinVoice, leaveVoice, setMic } from "./voice.js?v=13";
 
 // ---------------------------------------------------------------------------
@@ -14,6 +14,7 @@ const store = {
   set(k, v) { try { localStorage.setItem("gusheh:" + k + (PROFILE ? ":" + PROFILE : ""), JSON.stringify(v)); } catch {} },
 };
 
+const ROT_ICON = `<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3v5h-5"/></svg>`;
 const COLOR_NAMES = T.colors;
 const ERRORS = T.err;
 const errText = (e) => ERRORS[e] || T.errGeneric;
@@ -516,7 +517,25 @@ function renderGame() {
       boardCls.push("cell");
     }
     board.appendChild(frag);
+    // Buttons drawn at the four corners of the piece being placed.
+    const tools = document.createElement("div");
+    tools.className = "pvtools"; tools.hidden = true;
+    tools.innerHTML = `<button class="pvt rot" data-t="rot" aria-label="${T.rotate}">${ROT_ICON}</button>
+      <button class="pvt flip" data-t="flip" aria-label="${T.flip}">⇋</button>
+      <button class="pvt rm" data-t="rm" aria-label="${T.remove}">✕</button>
+      <button class="pvt put" data-t="put" aria-label="${T.confirm}">✓</button>`;
+    board.appendChild(tools);
+    tools.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const t = e.target.closest("[data-t]"); if (!t) return;
+      const k = t.dataset.t;
+      if (k === "rot") turnPiece(R.rotateT);
+      else if (k === "flip") turnPiece(R.flipT);
+      else if (k === "rm") { S.pos = null; S.anchor = null; S.options = []; S.optIdx = 0; S.note = null; renderGame(); }
+      else if (k === "put") confirmMove();
+    });
     board.addEventListener("click", (e) => {
+      if (e.target.closest(".pvtools")) return;
       const rect = board.getBoundingClientRect();
       const inner = rect.width - 10; // 5px border each side
       const c = Math.floor(((e.clientX - rect.left - 5) / inner) * R.SIZE);
@@ -703,6 +722,29 @@ function renderBoard() {
     }
     if (cls !== boardCls[i]) { boardCells[i].className = cls; boardCls[i] = cls; }
   }
+  renderPvTools(cells);
+}
+
+// Rotate (top-left), mirror (top-right), remove (bottom-left) and put (bottom-right),
+// just outside the corners of the piece, kept inside the board.
+function renderPvTools(cells) {
+  const board = $("#board"), tools = board && board.querySelector(".pvtools");
+  if (!tools) return;
+  const show = !!cells && myTurn() && !S.sending;
+  tools.hidden = !show;
+  if (!show) return;
+  const inner = board.clientWidth, cell = inner / R.SIZE;
+  const rs = cells.map((x) => x[0]), cs = cells.map((x) => x[1]);
+  const x0 = Math.min(...cs) * cell, x1 = (Math.max(...cs) + 1) * cell;
+  const y0 = Math.min(...rs) * cell, y1 = (Math.max(...rs) + 1) * cell;
+  const B = Math.round(Math.max(30, Math.min(44, cell * 1.5)));
+  const clamp = (v) => Math.max(0, Math.min(inner - B, v));
+  const place = (sel, x, y) => { const b = tools.querySelector(sel); b.style.cssText = `width:${B}px;height:${B}px;left:${clamp(x)}px;top:${clamp(y)}px;font-size:${Math.round(B * 0.5)}px`; };
+  place(".rot", x0 - B, y0 - B);
+  place(".flip", x1, y0 - B);
+  place(".rm", x0 - B, y1);
+  place(".put", x1, y1);
+  tools.querySelector(".put").hidden = previewError() !== null;
 }
 
 function note(text, kind) { S.note = text; S.noteKind = kind || ""; }
@@ -768,6 +810,7 @@ function fitBoard() {
   scroller.style.width = scroller.style.height = zoomed ? base + "px" : "";
   board.style.width = zoomed ? Math.round(base * ZOOM) + "px" : PHONE_UPRIGHT.matches && !ended ? base + "px" : "";
   if (zoomed) { scroller.scrollLeft = keepX; scroller.scrollTop = keepY; }
+  renderPvTools(previewCells());
 }
 addEventListener("resize", () => fitBoard());
 PHONE_UPRIGHT.addEventListener?.("change", () => fitBoard());
@@ -862,7 +905,7 @@ function renderTray() {
     const orient = sel ? S.sel.orient : 0;
     return `<button class="piece${sel ? " sel" : ""}${stuck.has(p) ? " stuck" : ""}" data-p="${p}" ${canPick ? "" : "disabled"}
       aria-label="${T.pieceLabel(R.PIECE_SIZES[p])}${sel ? T.tapRotate : ""}">${pieceSVG(p, orient, color)}${sel
-        ? `<span class="rotmark" aria-hidden="true">⟳</span><span class="flipbtn" data-flip role="button" aria-label="${T.flip}">⇋</span>` : ""}</button>`;
+        ? `<span class="rotmark" aria-hidden="true">${ROT_ICON}</span><span class="flipbtn" data-flip role="button" aria-label="${T.flip}">⇋</span>` : ""}</button>`;
   }).join("");
   tray.querySelectorAll("[data-p]").forEach((b) => (b.onclick = (e) => {
     const p = +b.dataset.p;
