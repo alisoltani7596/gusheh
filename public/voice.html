@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>گوشه — آزمایش صدا</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4'%3E%3Crect width='2' height='2' fill='%2312939a'/%3E%3Crect x='2' y='2' width='2' height='2' fill='%23e9a100'/%3E%3C/svg%3E">
+<style>
+@font-face { font-family: "Vazirmatn"; src: url("fonts/Vazirmatn-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Vazirmatn"; src: url("fonts/Vazirmatn-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+:root { --bg:#f6efe3; --ink:#2b2320; --card:#fffaf2; --ok:#2f8f5b; --bad:#c2412d; --wait:#9a8c7a; --accent:#1f6f78; }
+* { box-sizing: border-box; }
+body { margin:0; font-family:"Vazirmatn", Tahoma, sans-serif; background:var(--bg); color:var(--ink); font-size:19px; line-height:1.7; }
+main { max-width:520px; margin:0 auto; padding:24px 16px 48px; }
+h1 { font-size:26px; margin:8px 0 4px; }
+h2 { font-size:21px; margin:26px 0 8px; }
+.sub { color:#6b5d52; margin:0 0 14px; font-size:16px; }
+.card { background:var(--card); border-radius:18px; padding:8px 18px; box-shadow:0 2px 0 #e4d6c0; }
+.row { display:flex; align-items:center; gap:14px; padding:14px 0; border-bottom:1px solid #eee2cf; }
+.row:last-child { border-bottom:0; }
+.mark { width:44px; height:44px; border-radius:50%; display:grid; place-items:center; font-size:26px; font-weight:700; color:#fff; background:var(--wait); flex:none; }
+.ok .mark { background:var(--ok); } .bad .mark { background:var(--bad); }
+.label { flex:1; } .detail { font-size:14px; color:#7a6b5e; }
+.meter { height:12px; background:#eadcc6; border-radius:6px; overflow:hidden; margin-top:6px; }
+.meter i { display:block; height:100%; width:0; background:var(--ok); transition:width .08s; }
+.choices { display:flex; gap:10px; }
+button { font-family:inherit; font-size:20px; font-weight:700; border:0; border-radius:14px; padding:14px 18px; min-height:56px; cursor:pointer; }
+button:disabled { opacity:.5; }
+.choice { flex:1; background:#efe3cf; color:var(--ink); }
+.choice[aria-pressed="true"] { background:var(--accent); color:#fff; }
+.big { width:100%; margin-top:14px; background:var(--accent); color:#fff; }
+.ghost { width:100%; margin-top:10px; background:transparent; color:var(--accent); border:2px solid var(--accent); }
+.link { direction:ltr; text-align:left; font-size:15px; background:#efe3cf; border-radius:10px; padding:10px; word-break:break-all; margin-top:10px; }
+.share { display:flex; gap:8px; margin-top:10px; } .share a, .share button { flex:1; text-align:center; text-decoration:none; font-size:17px; padding:12px 8px; min-height:50px; border-radius:12px; background:#efe3cf; color:var(--ink); font-weight:700; }
+#copied { text-align:center; color:var(--ok); font-weight:700; min-height:32px; margin-top:8px; }
+.hide { display:none; }
+.note { background:#fff3d6; border-radius:12px; padding:10px 14px; font-size:15px; margin:10px 0; }
+textarea { position:fixed; top:-1000px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>آزمایش صدا</h1>
+  <p class="sub">این صفحه بررسی می‌کند که آیا تماس صوتی داخل بازی، از ایران و بدون فیلترشکن، کار می‌کند یا نه.</p>
+  <div class="note">این صفحه را در کروم یا سافاری باز کنید، نه داخل واتساپ یا تلگرام. وقتی پرسید، اجازهٔ میکروفون را بدهید.</div>
+
+  <h2>بخش ۱: آزمایش روی همین گوشی</h2>
+  <div class="card">
+    <div class="row" id="c-mic"><div class="mark">…</div><div class="label">۱. میکروفون<div class="detail"></div><div class="meter"><i id="lvl-me"></i></div></div></div>
+    <div class="row" id="c-sig"><div class="mark">…</div><div class="label">۲. اتصال به سرور بازی<div class="detail"></div></div></div>
+    <div class="row" id="c-stun1"><div class="mark">…</div><div class="label">۳. سرور مسیریابی کلودفلر<div class="detail"></div></div></div>
+    <div class="row" id="c-stun2"><div class="mark">…</div><div class="label">۴. سرور مسیریابی گوگل<div class="detail"></div></div></div>
+    <div class="row" id="c-nat"><div class="mark">…</div><div class="label">۵. نوع اینترنت شما برای تماس مستقیم<div class="detail"></div></div></div>
+  </div>
+  <button class="big" id="start">شروع آزمایش</button>
+
+  <h2>بخش ۲: تماس آزمایشی با یک نفر دیگر</h2>
+  <p class="sub" id="call-intro">یک نفر دیگر (ترجیحاً در شهر یا خانهٔ دیگر) باید همزمان لینک تماس را باز کند.</p>
+  <button class="big" id="newcall">ساخت تماس آزمایشی</button>
+  <div id="callbox" class="hide">
+    <div class="link" id="calllink"></div>
+    <div class="share">
+      <a id="wa" target="_blank" rel="noopener">واتساپ</a>
+      <a id="tg" target="_blank" rel="noopener">تلگرام</a>
+      <button id="copylink">کپی لینک</button>
+    </div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <div class="row" id="c-peer"><div class="mark">…</div><div class="label">۶. نفر دوم وصل شد<div class="detail"></div></div></div>
+    <div class="row" id="c-call"><div class="mark">…</div><div class="label">۷. تماس صوتی برقرار شد<div class="detail"></div><div class="meter"><i id="lvl-them"></i></div></div></div>
+  </div>
+  <div id="hearbox" class="hide">
+    <p style="margin:16px 0 6px;font-weight:700">صدای طرف مقابل را می‌شنوید؟ (با هم حرف بزنید)</p>
+    <div class="choices">
+      <button class="choice" data-hear="بله، واضح" aria-pressed="false">بله، واضح</button>
+      <button class="choice" data-hear="بریده‌بریده" aria-pressed="false">بریده‌بریده</button>
+      <button class="choice" data-hear="نه" aria-pressed="false">نه</button>
+    </div>
+  </div>
+  <audio id="remote" autoplay playsinline></audio>
+
+  <h2>فیلترشکن</h2>
+  <div class="choices">
+    <button class="choice" data-vpn="بله" aria-pressed="false">روشن است</button>
+    <button class="choice" data-vpn="خیر" aria-pressed="false">خاموش است</button>
+  </div>
+
+  <button class="big" id="copy">کپی کردن نتیجه</button>
+  <div id="copied"></div>
+  <p class="sub" style="margin-top:12px">بعد از کپی، نتیجه را در واتساپ یا تلگرام برای من بفرستید. هر دو نفر نتیجهٔ خودشان را بفرستند.</p>
+</main>
+
+<script>
+(function () {
+  var fa = function (s) { return String(s).replace(/[0-9]/g, function (d) { return "۰۱۲۳۴۵۶۷۸۹"[d]; }); };
+  var $ = function (id) { return document.getElementById(id); };
+  var API = /github\.io$/.test(location.hostname) ? "https://gusheh.alisoltani75.workers.dev" : location.origin;
+  var STUN_CF = "stun:stun.cloudflare.com:3478", STUN_G = "stun:stun.l.google.com:19302";
+  var ALPHA = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  var results = {}, vpn = "نامشخص", hear = "—", stream = null, audioCtx = null;
+
+  function set(id, ok, detail) {
+    var el = $(id);
+    el.className = "row " + (ok === null ? "" : ok ? "ok" : "bad");
+    el.querySelector(".mark").textContent = ok === null ? "…" : ok ? "✓" : "✗";
+    el.querySelector(".detail").textContent = detail || "";
+    results[id] = { ok: ok, detail: detail || "" };
+  }
+
+  // --- volume meters --------------------------------------------------------
+  function meter(s, barId) {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      var src = audioCtx.createMediaStreamSource(s), an = audioCtx.createAnalyser();
+      an.fftSize = 512; src.connect(an);
+      var buf = new Uint8Array(an.fftSize), bar = $(barId), peak = 0;
+      (function tick() {
+        an.getByteTimeDomainData(buf);
+        var m = 0; for (var i = 0; i < buf.length; i++) m = Math.max(m, Math.abs(buf[i] - 128));
+        peak = Math.max(peak, m);
+        bar.style.width = Math.min(100, m * 1.6) + "%";
+        bar.dataset.peak = peak;
+        requestAnimationFrame(tick);
+      })();
+    } catch (e) {}
+  }
+
+  // --- 1. microphone --------------------------------------------------------
+  function getMic() {
+    if (stream) return Promise.resolve(stream);
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      set("c-mic", false, "این مرورگر میکروفون را پشتیبانی نمی‌کند");
+      return Promise.reject();
+    }
+    return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+      .then(function (s) { stream = s; set("c-mic", true, "حرف بزنید: نوار سبز باید تکان بخورد"); meter(s, "lvl-me"); return s; })
+      .catch(function (e) { set("c-mic", false, e && e.name === "NotAllowedError" ? "اجازهٔ میکروفون داده نشد" : "میکروفون پیدا نشد"); throw e; });
+  }
+
+  // --- 2. signalling server -------------------------------------------------
+  function testSig() {
+    return new Promise(function (resolve) {
+      var t0 = Date.now(), done = false, code = randomCode(), ws;
+      function fin(ok, d) { if (done) return; done = true; try { ws.close(); } catch (e) {} set("c-sig", ok, d); resolve(); }
+      setTimeout(function () { fin(false, "جوابی نیامد"); }, 12000);
+      try { ws = new WebSocket(API.replace(/^http/, "ws") + "/api/voice/" + code); } catch (e) { return fin(false, "ساخته نشد"); }
+      ws.onmessage = function (ev) { var m = JSON.parse(ev.data); if (m.type === "hello") ws.send('{"type":"ping"}'); if (m.type === "pong") fin(true, fa(Date.now() - t0) + " میلی‌ثانیه"); };
+      ws.onerror = function () { fin(false, "خطا در اتصال"); };
+    });
+  }
+
+  // --- 3–5. STUN reachability and NAT type ----------------------------------
+  // Collects the public addresses a STUN server reports for us. No address is shown or sent.
+  function gather(servers, ms) {
+    return new Promise(function (resolve) {
+      var pc = new RTCPeerConnection({ iceServers: servers.map(function (u) { return { urls: u }; }) }), found = [];
+      var finish = function () { try { pc.close(); } catch (e) {} resolve(found); };
+      pc.createDataChannel("x");
+      pc.onicecandidate = function (e) {
+        if (!e.candidate) return finish();
+        var c = e.candidate.candidate.split(" ");
+        var typ = c[c.indexOf("typ") + 1];
+        if (typ === "srflx") {
+          var rp = c.indexOf("rport");
+          found.push({ port: c[5], base: rp > 0 ? c[rp + 1] : "", url: e.candidate.url || "" });
+        }
+      };
+      pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).catch(finish);
+      setTimeout(finish, ms);
+    });
+  }
+  function testStun() {
+    var t0 = Date.now();
+    var one = function (u, id) {
+      return gather([u], 7000).then(function (f) {
+        set(id, f.length > 0, f.length ? "در دسترس (" + fa(Date.now() - t0) + " میلی‌ثانیه)" : "در دسترس نیست");
+        return f.length > 0;
+      });
+    };
+    return Promise.all([one(STUN_CF, "c-stun1"), one(STUN_G, "c-stun2")]).then(function (ok) {
+      if (!ok[0] && !ok[1]) { set("c-nat", false, "نامعلوم: هیچ سرور مسیریابی در دسترس نبود"); return; }
+      // Ask both servers through one connection: if they see different ports for the same
+      // local port, the network is "symmetric" and direct calls usually need a relay server.
+      return gather([STUN_CF, STUN_G], 7000).then(function (f) {
+        var byBase = {};
+        f.forEach(function (c) { (byBase[c.base] = byBase[c.base] || {})[c.port] = 1; });
+        var bases = Object.keys(byBase), sym = bases.some(function (b) { return Object.keys(byBase[b]).length > 1; });
+        if (!ok[0] || !ok[1]) set("c-nat", true, "معمولی به نظر می‌رسد (فقط با یک سرور بررسی شد)");
+        else if (sym) set("c-nat", false, "سخت: تماس مستقیم احتمالاً کار نمی‌کند و سرور واسط لازم است");
+        else set("c-nat", true, "آسان: تماس مستقیم احتمالاً کار می‌کند");
+      });
+    });
+  }
+
+  $("start").onclick = function () {
+    $("start").disabled = true;
+    ["c-mic", "c-sig", "c-stun1", "c-stun2", "c-nat"].forEach(function (id) { set(id, null, ""); });
+    getMic().catch(function () {}).then(function () { return Promise.all([testSig(), testStun()]); })
+      .then(function () { $("start").disabled = false; $("start").textContent = "دوباره امتحان کن"; });
+  };
+
+  // --- 6–7. two-person call -------------------------------------------------
+  function randomCode() { var s = ""; for (var i = 0; i < 6; i++) s += ALPHA[Math.floor(Math.random() * ALPHA.length)]; return s; }
+  var pc = null, sig = null, callTimer = null, statsTimer = null, connectedAt = 0;
+
+  function showLink(code) {
+    var url = location.origin + location.pathname + "#" + code;
+    var text = "برای آزمایش صدای بازی گوشه، این لینک را در کروم یا سافاری باز کن: " + url;
+    $("calllink").textContent = url;
+    $("wa").href = "https://wa.me/?text=" + encodeURIComponent(text);
+    $("tg").href = "https://t.me/share/url?url=" + encodeURIComponent(url) + "&text=" + encodeURIComponent("آزمایش صدای بازی گوشه");
+    $("copylink").onclick = function () { copy(url, "لینک کپی شد ✓"); };
+    $("callbox").className = "";
+  }
+
+  function joinCall(code, creator) {
+    if (sig) try { sig.close(); } catch (e) {}
+    set("c-peer", null, creator ? "منتظر نفر دوم…" : "در حال وصل شدن…");
+    set("c-call", null, "");
+    getMic().catch(function () {}).then(function () {
+      sig = new WebSocket(API.replace(/^http/, "ws") + "/api/voice/" + code);
+      var send = function (m) { try { sig.send(JSON.stringify(m)); } catch (e) {} };
+      var keep = setInterval(function () { send({ type: "ping" }); }, 20000);
+      sig.onclose = function () { clearInterval(keep); };
+      sig.onerror = function () { set("c-peer", false, "اتصال به سرور بازی برقرار نشد"); };
+      sig.onmessage = function (ev) {
+        var m = JSON.parse(ev.data);
+        if (m.error === "full") return set("c-peer", false, "این تماس پر است");
+        if (m.type === "hello" && m.peers === 2) { set("c-peer", true, ""); startPeer(send, false); }
+        if (m.type === "peer-joined") { set("c-peer", true, ""); startPeer(send, true); }
+        if (m.type === "peer-left") { set("c-peer", false, "نفر دوم رفت"); }
+        if (!pc) return;
+        if (m.type === "sdp") {
+          pc.setRemoteDescription(m.sdp).then(function () {
+            if (m.sdp.type === "offer") return pc.createAnswer().then(function (a) { return pc.setLocalDescription(a); }).then(function () { send({ type: "sdp", sdp: pc.localDescription }); });
+          }).catch(function () {});
+        }
+        if (m.type === "ice" && m.c) pc.addIceCandidate(m.c).catch(function () {});
+      };
+    });
+  }
+
+  function startPeer(send, offerer) {
+    if (pc) try { pc.close(); } catch (e) {}
+    clearTimeout(callTimer); clearInterval(statsTimer); connectedAt = 0;
+    set("c-call", null, "در حال برقراری تماس…");
+    pc = new RTCPeerConnection({ iceServers: [{ urls: STUN_CF }, { urls: STUN_G }] });
+    if (stream) stream.getTracks().forEach(function (t) { pc.addTrack(t, stream); });
+    else pc.addTransceiver("audio", { direction: "recvonly" });
+    pc.onicecandidate = function (e) { if (e.candidate) send({ type: "ice", c: e.candidate }); };
+    pc.ontrack = function (e) {
+      var s = e.streams[0] || new MediaStream([e.track]);
+      $("remote").srcObject = s; $("remote").play().catch(function () {});
+      meter(s, "lvl-them");
+    };
+    pc.onconnectionstatechange = function () {
+      var st = pc.connectionState;
+      if (st === "connected" && !connectedAt) { connectedAt = Date.now(); clearTimeout(callTimer); report(); statsTimer = setInterval(report, 3000); $("hearbox").className = ""; }
+      if (st === "failed") { clearInterval(statsTimer); set("c-call", false, "تماس مستقیم برقرار نشد. برای این شبکه سرور واسط (TURN) لازم است."); }
+      if (st === "disconnected" && connectedAt) set("c-call", false, "تماس قطع شد");
+    };
+    callTimer = setTimeout(function () { if (!connectedAt) set("c-call", false, "بعد از ۲۵ ثانیه برقرار نشد. برای این شبکه سرور واسط (TURN) لازم است."); }, 25000);
+    if (offerer) pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).then(function () { send({ type: "sdp", sdp: pc.localDescription }); });
+  }
+
+  var TYPE_FA = { host: "داخل یک شبکه", srflx: "مستقیم از طریق اینترنت", prflx: "مستقیم از طریق اینترنت", relay: "از طریق سرور واسط" };
+  function report() {
+    pc.getStats().then(function (stats) {
+      var pair = null, byId = {};
+      stats.forEach(function (r) { byId[r.id] = r; });
+      stats.forEach(function (r) { if (r.type === "transport" && r.selectedCandidatePairId) pair = byId[r.selectedCandidatePairId]; });
+      if (!pair) stats.forEach(function (r) { if (r.type === "candidate-pair" && r.state === "succeeded" && (r.nominated || r.selected)) pair = r; });
+      var lt = pair && byId[pair.localCandidateId] ? byId[pair.localCandidateId].candidateType : "";
+      var rt = pair && byId[pair.remoteCandidateId] ? byId[pair.remoteCandidateId].candidateType : "";
+      var rtt = pair && pair.currentRoundTripTime != null ? Math.round(pair.currentRoundTripTime * 1000) : null;
+      var kind = TYPE_FA[lt === "relay" || rt === "relay" ? "relay" : lt === "host" && rt === "host" ? "host" : "srflx"];
+      var d = kind + (rtt != null ? " — تأخیر " + fa(rtt) + " میلی‌ثانیه" : "");
+      results.kinds = lt + "/" + rt;
+      set("c-call", true, d);
+    }).catch(function () { set("c-call", true, ""); });
+  }
+
+  $("newcall").onclick = function () {
+    var code = randomCode();
+    history.replaceState(null, "", "#" + code);
+    showLink(code);
+    joinCall(code, true);
+  };
+  var hashCode = location.hash.slice(1).toUpperCase();
+  if (/^[A-HJKMNP-Z2-9]{6}$/.test(hashCode)) {
+    $("call-intro").textContent = "شما به یک تماس آزمایشی دعوت شده‌اید. اجازهٔ میکروفون را بدهید.";
+    $("newcall").className = "hide";
+    joinCall(hashCode, false);
+  }
+
+  // --- answers and report ---------------------------------------------------
+  function pick(attr, cb) {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-" + attr + "]"), function (b) {
+      b.addEventListener("click", function () {
+        cb(b.getAttribute("data-" + attr));
+        Array.prototype.forEach.call(document.querySelectorAll("[data-" + attr + "]"), function (o) { o.setAttribute("aria-pressed", o === b ? "true" : "false"); });
+      });
+    });
+  }
+  pick("vpn", function (v) { vpn = v; });
+  pick("hear", function (v) { hear = v; });
+
+  function text() {
+    var m = function (id) { var r = results[id]; return !r || r.ok === null ? "انجام نشد" : (r.ok ? "✓" : "✗") + (r.detail ? " (" + r.detail + ")" : ""); };
+    var peak = function (id) { return $(id).dataset.peak ? fa($(id).dataset.peak) : "—"; };
+    return [
+      "نتیجه آزمایش صدای گوشه",
+      "فیلترشکن: " + vpn,
+      "۱. میکروفون: " + m("c-mic") + " | بلندی: " + peak("lvl-me"),
+      "۲. سرور بازی: " + m("c-sig"),
+      "۳. کلودفلر: " + m("c-stun1"),
+      "۴. گوگل: " + m("c-stun2"),
+      "۵. نوع اینترنت: " + m("c-nat"),
+      "۶. نفر دوم: " + m("c-peer"),
+      "۷. تماس: " + m("c-call") + (results.kinds ? " [" + results.kinds + "]" : "") + " | بلندی صدای طرف: " + peak("lvl-them"),
+      "شنیدن صدا: " + hear,
+      "زمان: " + new Date().toISOString(),
+      "مرورگر: " + navigator.userAgent
+    ].join("\n");
+  }
+  function copy(t, okMsg) {
+    var msg = $("copied");
+    function fallback() {
+      var ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select();
+      var ok = false; try { ok = document.execCommand("copy"); } catch (e) {}
+      document.body.removeChild(ta);
+      msg.textContent = ok ? okMsg : "کپی نشد. لطفاً از صفحه عکس بگیرید.";
+    }
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t).then(function () { msg.textContent = okMsg; }, fallback);
+    else fallback();
+  }
+  $("copy").onclick = function () { copy(text(), "کپی شد ✓"); };
+})();
+</script>
+</body>
+</html>

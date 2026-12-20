@@ -10,11 +10,13 @@
   "durable_objects": {
     "bindings": [
       { "name": "PINGER", "class_name": "Pinger" },
-      { "name": "ROOMS", "class_name": "Room" }
+      { "name": "ROOMS", "class_name": "Room" },
+      { "name": "SIG", "class_name": "Sig" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Pinger"] },
-    { "tag": "v2", "new_sqlite_classes": ["Room"] }
+    { "tag": "v2", "new_sqlite_classes": ["Room"] },
+    { "tag": "v3", "new_sqlite_classes": ["Sig"] }
   ]
 }

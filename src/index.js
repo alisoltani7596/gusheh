@@ -8,6 +8,7 @@ const CODE_RE = /^[A-HJKMNP-Z2-9]{6}$/;
 const ROOM_TTL_MS = 120 * 24 * 3600 * 1000; // rooms vanish after 4 months without activity
 const ONLINE_MS = 25000;
 const BOT_DELAY_MS = 1300; // pause before a bot moves, so people can follow along
+const ACTIVE_MS = 6000; // a player seen this recently has the game open right now
 const HARD_WAIT_MS = 8000; // hard bots think in a player's browser; after this the server plays instead
 const BOT_NAMES = ["ربات ۱", "ربات ۲", "ربات ۳"];
 
@@ -46,9 +47,31 @@ export class Room extends DurableObject {
   alarmDelay() {
     const bot = this.botToMove();
     if (!bot) return ROOM_TTL_MS;
-    // A hard bot's move comes from a player's browser when someone is online.
-    const someoneOnline = this.room.players.some((p, i) => !p.bot && this.isOnline(i));
-    return this.botLevel(bot) === "hard" && someoneOnline ? HARD_WAIT_MS : BOT_DELAY_MS;
+    if (this.botLevel(bot) !== "hard") return BOT_DELAY_MS;
+    // A hard bot's move comes from a player's browser. With nobody online it simply waits
+    // until someone opens the game again (see wakeHardBot).
+    return this.humansOnline() ? HARD_WAIT_MS : ROOM_TTL_MS;
+  }
+
+  // Someone has the game open right now: a live connection, or a check-in in the last few
+  // seconds (open pages check in every 3 seconds when they have no live connection).
+  humansOnline() {
+    const seats = new Set();
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = ws.deserializeAttachment();
+      if (a && a.seat !== null && a.seat !== undefined) seats.add(a.seat);
+    }
+    return this.room.players.some((p, i) => !p.bot && (seats.has(i) || Date.now() - (this.lastSeen.get(i) || 0) < ACTIVE_MS));
+  }
+
+  // A player just came online: if a hard bot is waiting, give their browser time to think,
+  // and keep the server's backup move behind it in case that browser never answers.
+  async wakeHardBot() {
+    const bot = this.botToMove();
+    if (!bot || this.botLevel(bot) !== "hard") return;
+    const due = Date.now() + HARD_WAIT_MS;
+    const current = await this.ctx.storage.getAlarm();
+    if (!current || current > due) await this.ctx.storage.setAlarm(due);
   }
 
   botLevel(p) { return p.level || this.room.botLevel || "medium"; }
@@ -61,10 +84,20 @@ export class Room extends DurableObject {
   }
 
   async alarm() {
-    if (this.botToMove()) {
+    if (!this.room) return;
+    const waiting = this.botToMove();
+    const abandoned = Date.now() - this.room.updated >= ROOM_TTL_MS - 60000;
+    if (waiting && this.botLevel(waiting) === "hard" && !this.humansOnline()) {
+      // Nobody is here to think for it: wait for someone to come back (or for the room to expire).
+      if (!abandoned) {
+        await this.ctx.storage.setAlarm(this.room.updated + ROOM_TTL_MS);
+        return;
+      }
+    } else if (waiting) {
       const g = this.room.game;
       const bot = this.room.players[controllerSeat(g)];
-      // The server only runs the light bots; "hard" falls back to medium here.
+      // The server only runs the light bots. A hard bot gets a medium move here only when a
+      // player is online but their browser did not send its move in time.
       const level = this.botLevel(bot) === "easy" ? "easy" : "medium";
       const mv = chooseBotMove(g, level);
       if (mv) applyMove(g, controllerSeat(g), mv);
@@ -160,7 +193,7 @@ export class Room extends DurableObject {
       this.ctx.acceptWebSocket(server);
       server.serializeAttachment({ seat });
       server.send(JSON.stringify({ type: "state", state: this.view(seat) }));
-      if (seat !== null) this.broadcastPresenceSoon();
+      if (seat !== null) { this.broadcastPresenceSoon(); await this.wakeHardBot(); }
       return new Response(null, { status: 101, webSocket: client });
     }
 
@@ -170,6 +203,7 @@ export class Room extends DurableObject {
         const wasOnline = this.isOnline(seat);
         this.lastSeen.set(seat, Date.now());
         if (!wasOnline) this.broadcastPresenceSoon();
+        await this.wakeHardBot();
       }
       return json(this.view(seat));
     }
@@ -375,6 +409,34 @@ export class Pinger extends DurableObject {
 }
 
 // ---------------------------------------------------------------------------
+// Voice test: passes call-setup messages between the two people in one test call.
+// Only setup messages go through here; the voice itself goes directly between the phones.
+// ---------------------------------------------------------------------------
+export class Sig extends DurableObject {
+  async fetch(request) {
+    if (request.headers.get("Upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
+    const others = this.ctx.getWebSockets();
+    if (others.length >= 2) return json({ error: "full" }, 409);
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server);
+    server.send(JSON.stringify({ type: "hello", peers: others.length + 1 }));
+    for (const ws of others) try { ws.send(JSON.stringify({ type: "peer-joined" })); } catch {}
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  async webSocketMessage(ws, message) {
+    if (typeof message !== "string" || message.length > 20000) return;
+    let msg;
+    try { msg = JSON.parse(message); } catch { return; }
+    if (msg.type === "ping") { ws.send(JSON.stringify({ type: "pong" })); return; }
+    for (const o of this.ctx.getWebSockets()) if (o !== ws) try { o.send(message); } catch {}
+  }
+  async webSocketClose(ws, code) {
+    for (const o of this.ctx.getWebSockets()) if (o !== ws) try { o.send(JSON.stringify({ type: "peer-left" })); } catch {}
+    try { ws.close(code, "bye"); } catch {}
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Router
 // ---------------------------------------------------------------------------
 function withCors(request, response) {
@@ -400,6 +462,13 @@ async function route(request, env) {
   // Phase 1 test endpoints
   if (url.pathname === "/api/ws" || url.pathname === "/api/poll") {
     return env.PINGER.get(env.PINGER.idFromName("connectivity-test")).fetch(request);
+  }
+
+  // Voice test call setup: /api/voice/:code
+  if (parts[1] === "voice" && parts.length === 3) {
+    const code = parts[2].toUpperCase();
+    if (!CODE_RE.test(code)) return json({ error: "bad-code" }, 400);
+    return env.SIG.get(env.SIG.idFromName("voice:" + code)).fetch(request);
   }
 
   // POST /api/rooms -> create a room
