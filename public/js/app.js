@@ -749,14 +749,25 @@ function renderNudges(cells) {
   const show = !!cells && myTurn() && !S.sending;
   box.hidden = !show;
   if (!show) return;
-  const inner = board.clientWidth, cell = inner / R.SIZE;
-  const rs = cells.map((x) => x[0]), cs = cells.map((x) => x[1]);
-  const x0 = Math.min(...cs) * cell, x1 = (Math.max(...cs) + 1) * cell;
-  const y0 = Math.min(...rs) * cell, y1 = (Math.max(...rs) + 1) * cell;
-  const B = Math.round(Math.max(24, Math.min(36, cell * 1.2)));
-  const cx = (x0 + x1) / 2 - B / 2, cy = (y0 + y1) / 2 - B / 2;
+  // Measure the real squares so the arrows line up with what is drawn.
+  const inner = board.clientWidth;
+  const box1 = ([r, c]) => { const e = boardCells[R.idx(r, c)]; return { x0: e.offsetLeft, y0: e.offsetTop, x1: e.offsetLeft + e.offsetWidth, y1: e.offsetTop + e.offsetHeight }; };
+  const on = cells.filter(([r, c]) => R.inBounds(r, c)).map(box1);
+  if (!on.length) { box.hidden = true; return; }
+  const cellW = on[0].x1 - on[0].x0;
+  const B = Math.round(Math.max(24, Math.min(36, cellW * 1.2)));
+  const minR = Math.min(...cells.map((x) => x[0])), maxR = Math.max(...cells.map((x) => x[0]));
+  const minC = Math.min(...cells.map((x) => x[1])), maxC = Math.max(...cells.map((x) => x[1]));
+  // Middle of the piece's own top row, bottom row, left column and right column.
+  const edge = (pick) => { const bs = cells.filter(pick).filter(([r, c]) => R.inBounds(r, c)).map(box1); return bs.length ? bs : on; };
+  const top = edge(([r]) => r === minR), bottom = edge(([r]) => r === maxR);
+  const left = edge(([, c]) => c === minC), right = edge(([, c]) => c === maxC);
+  const midX = (bs) => (Math.min(...bs.map((q) => q.x0)) + Math.max(...bs.map((q) => q.x1))) / 2 - B / 2;
+  const midY = (bs) => (Math.min(...bs.map((q) => q.y0)) + Math.max(...bs.map((q) => q.y1))) / 2 - B / 2;
+  const x0 = Math.min(...on.map((q) => q.x0)), x1 = Math.max(...on.map((q) => q.x1));
+  const y0 = Math.min(...on.map((q) => q.y0)), y1 = Math.max(...on.map((q) => q.y1));
   const clamp = (v) => Math.max(0, Math.min(inner - B, v));
-  const spots = { up: [cx, y0 - B - 2, -1, 0], down: [cx, y1 + 2, 1, 0], left: [x0 - B - 2, cy, 0, -1], right: [x1 + 2, cy, 0, 1] };
+  const spots = { up: [midX(top), y0 - B - 2, -1, 0], down: [midX(bottom), y1 + 2, 1, 0], left: [x0 - B - 2, midY(left), 0, -1], right: [x1 + 2, midY(right), 0, 1] };
   for (const [k, [x, y, dr, dc]] of Object.entries(spots)) {
     const b = box.querySelector("." + k);
     b.hidden = !canShift(cells, dr, dc);
