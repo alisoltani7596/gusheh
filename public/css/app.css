@@ -289,17 +289,17 @@ html[lang="en"] body { font-family: system-ui, -apple-system, "Segoe UI", Roboto
 .setrow .langsw { flex: 1; justify-content: stretch; margin: 0; }
 .setrow .btn.lang { flex: 1; padding: 2px 4px; }
 .zoombtn[hidden] { display: none; }
-/* Buttons at the corners of the piece being placed */
-.board { position: relative; }
-.pvtools { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
-.pvtools[hidden] { display: none; }
-.pvt { position: absolute; pointer-events: auto; display: grid; place-items: center; padding: 0; margin: 0; border: 2px solid #fff; border-radius: 50%; color: #fff; font-weight: 700; line-height: 1; box-shadow: 0 2px 6px rgba(0,0,0,.35); cursor: pointer; font-family: inherit; }
-.pvt[hidden] { display: none; }
+/* Rotate, mirror and take back, beside the confirm button */
+.pvbar { display: flex; gap: 6px; flex: none; }
+.pvbar[hidden] { display: none; }
+.pvbar .pvt { width: 50px; margin: 0; padding: 0; min-height: 0; display: grid; place-items: center; border: none; border-radius: 12px; color: #fff; font-size: 24px; font-weight: 700; line-height: 1; }
+.pvbar .pvt svg { width: 24px; height: 24px; }
 .pvt.rot { background: #e07a00; }
 .pvt.flip { background: var(--accent); }
 .pvt.rm { background: #8a8178; }
-.pvt.put { background: var(--ok); }
-.pvt:active { transform: scale(.92); }
+.msg.squeeze { display: none; }
+.msg.squeeze ~ .confirm { flex: 1; }
 /* Tray: the picked piece's rotate mark stands out */
 .piece .rotmark { top: -6px; inset-inline-start: -6px; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: #e07a00; color: #fff; font-size: 14px; font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
 .piece .rotmark svg { width: 14px; height: 14px; max-width: none; }
+.zoombtn svg { display: block; margin: auto; }
