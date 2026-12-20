@@ -1,5 +1,5 @@
 import * as R from "./rules.js";
-import { T, LANG, digits, langSwitchHTML, wireLangSwitch } from "./i18n.js?v=16";
+import { T, LANG, digits, langSwitchHTML, wireLangSwitch } from "./i18n.js?v=17";
 import { voice, joinVoice, leaveVoice, setMic } from "./voice.js?v=13";
 
 // ---------------------------------------------------------------------------
@@ -519,7 +519,18 @@ function renderGame() {
       boardCls.push("cell");
     }
     board.appendChild(frag);
+    // Arrows that move the piece being placed one square at a time.
+    const arrows = document.createElement("div");
+    arrows.className = "nudges"; arrows.hidden = true;
+    arrows.innerHTML = [["up", -1, 0, 0], ["down", 1, 0, 180], ["left", 0, -1, 270], ["right", 0, 1, 90]]
+      .map(([k, dr, dc, deg]) => `<button class="nudge ${k}" data-dr="${dr}" data-dc="${dc}" aria-label="${T.move[k]}"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" style="transform:rotate(${deg}deg)" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg></button>`).join("");
+    board.appendChild(arrows);
+    arrows.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const b = e.target.closest("[data-dr]"); if (b) nudge(+b.dataset.dr, +b.dataset.dc);
+    });
     board.addEventListener("click", (e) => {
+      if (e.target.closest(".nudges")) return;
       const rect = board.getBoundingClientRect();
       const inner = rect.width - 10; // 5px border each side
       const c = Math.floor(((e.clientX - rect.left - 5) / inner) * R.SIZE);
@@ -713,6 +724,44 @@ function renderBoard() {
     }
     if (cls !== boardCls[i]) { boardCells[i].className = cls; boardCls[i] = cls; }
   }
+  renderNudges(cells);
+}
+
+// Can the piece being placed move one square this way? It must stay on the board
+// and not land on squares that are already taken.
+function canShift(cells, dr, dc) {
+  const g = game();
+  return cells.every(([r, c]) => R.inBounds(r + dr, c + dc) && g.board[R.idx(r + dr, c + dc)] === R.EMPTY);
+}
+
+function nudge(dr, dc) {
+  const cells = previewCells();
+  if (!cells || !myTurn() || S.sending || !canShift(cells, dr, dc)) return;
+  S.pos = { row: S.pos.row + dr, col: S.pos.col + dc };
+  S.anchor = null; S.options = []; S.optIdx = 0; S.note = null;
+  renderGame();
+}
+
+// One arrow in the middle of each side of the piece, just outside it, kept on the board.
+function renderNudges(cells) {
+  const board = $("#board"), box = board && board.querySelector(".nudges");
+  if (!box) return;
+  const show = !!cells && myTurn() && !S.sending;
+  box.hidden = !show;
+  if (!show) return;
+  const inner = board.clientWidth, cell = inner / R.SIZE;
+  const rs = cells.map((x) => x[0]), cs = cells.map((x) => x[1]);
+  const x0 = Math.min(...cs) * cell, x1 = (Math.max(...cs) + 1) * cell;
+  const y0 = Math.min(...rs) * cell, y1 = (Math.max(...rs) + 1) * cell;
+  const B = Math.round(Math.max(24, Math.min(36, cell * 1.2)));
+  const cx = (x0 + x1) / 2 - B / 2, cy = (y0 + y1) / 2 - B / 2;
+  const clamp = (v) => Math.max(0, Math.min(inner - B, v));
+  const spots = { up: [cx, y0 - B - 2, -1, 0], down: [cx, y1 + 2, 1, 0], left: [x0 - B - 2, cy, 0, -1], right: [x1 + 2, cy, 0, 1] };
+  for (const [k, [x, y, dr, dc]] of Object.entries(spots)) {
+    const b = box.querySelector("." + k);
+    b.hidden = !canShift(cells, dr, dc);
+    b.style.cssText = `width:${B}px;height:${B}px;left:${clamp(x)}px;top:${clamp(y)}px;font-size:${Math.round(B * 0.45)}px`;
+  }
 }
 
 function note(text, kind) { S.note = text; S.noteKind = kind || ""; }
@@ -782,6 +831,7 @@ function fitBoard() {
   scroller.style.width = scroller.style.height = zoomed ? base + "px" : "";
   board.style.width = zoomed ? Math.round(base * ZOOM) + "px" : PHONE_UPRIGHT.matches && !ended ? base + "px" : "";
   if (zoomed) { scroller.scrollLeft = keepX; scroller.scrollTop = keepY; }
+  renderNudges(previewCells());
 }
 addEventListener("resize", () => fitBoard());
 PHONE_UPRIGHT.addEventListener?.("change", () => fitBoard());
