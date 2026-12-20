@@ -8,6 +8,8 @@ const CODE_RE = /^[A-HJKMNP-Z2-9]{6}$/;
 const ROOM_TTL_MS = 120 * 24 * 3600 * 1000; // rooms vanish after 4 months without activity
 const ONLINE_MS = 25000;
 const BOT_DELAY_MS = 1300; // pause before a bot moves, so people can follow along
+const TURN_TTL_S = 3 * 3600; // relay passwords expire after 3 hours
+const TURN_DAILY_CAP = 300; // at most this many relay passwords per day
 const ACTIVE_MS = 6000; // a player seen this recently has the game open right now
 const HARD_WAIT_MS = 8000; // hard bots think in a player's browser; after this the server plays instead
 const BOT_NAMES = ["ربات ۱", "ربات ۲", "ربات ۳"];
@@ -391,6 +393,16 @@ export class Pinger extends DurableObject {
       this.ctx.acceptWebSocket(server);
       return new Response(null, { status: 101, webSocket: client });
     }
+    if (url.pathname === "/quota") {
+      // Daily cap on relay passwords, so a leaked endpoint can't run up the TURN bill.
+      const day = new Date().toISOString().slice(0, 10);
+      const q = (await this.ctx.storage.get("turnQuota")) || { day, n: 0 };
+      if (q.day !== day) { q.day = day; q.n = 0; }
+      if (q.n >= TURN_DAILY_CAP) return json({ ok: false });
+      q.n++;
+      await this.ctx.storage.put("turnQuota", q);
+      return json({ ok: true });
+    }
     if (url.pathname === "/api/poll") {
       const n = ((await this.ctx.storage.get("polls")) || 0) + 1;
       await this.ctx.storage.put("polls", n);
@@ -448,6 +460,28 @@ function withCors(request, response) {
   return r;
 }
 
+async function relayServers(env) {
+  if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) return [];
+  const quota = await env.PINGER.get(env.PINGER.idFromName("connectivity-test")).fetch("https://pinger/quota");
+  if (!(await quota.json()).ok) return [];
+  try {
+    const res = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ ttl: TURN_TTL_S }),
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    // Browsers block port 53, and trying it only slows the call down.
+    return (data.iceServers || []).map((s) => ({
+      ...s,
+      urls: [].concat(s.urls).filter((u) => !/:53(\?|$)/.test(u)),
+    })).filter((s) => s.urls.length);
+  } catch {
+    return [];
+  }
+}
+
 async function route(request, env) {
   const url = new URL(request.url);
   const parts = url.pathname.split("/").filter(Boolean); // ["api", ...]
@@ -462,6 +496,14 @@ async function route(request, env) {
   // Phase 1 test endpoints
   if (url.pathname === "/api/ws" || url.pathname === "/api/poll") {
     return env.PINGER.get(env.PINGER.idFromName("connectivity-test")).fetch(request);
+  }
+
+  // Relay (TURN) passwords for a voice call: /api/voice/:code/ice
+  // The TURN key stays in the Worker's secrets; browsers only get short-lived passwords.
+  if (parts[1] === "voice" && parts.length === 4 && parts[3] === "ice") {
+    const code = parts[2].toUpperCase();
+    if (!CODE_RE.test(code)) return json({ error: "bad-code" }, 400);
+    return json({ iceServers: await relayServers(env) });
   }
 
   // Voice test call setup: /api/voice/:code
