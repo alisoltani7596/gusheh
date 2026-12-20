@@ -104,7 +104,7 @@ input[type=text]:focus { outline: none; border-color: var(--accent); }
 .footer .btn { flex: 1; margin: 0; }
 
 .over { text-align: center; }
-.rank { list-style: none; padding: 0; margin: 0 0 12px; text-align: right; }
+.rank { list-style: none; padding: 0; margin: 0 0 12px; text-align: start; }
 .rank li { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 19px; }
 .rank li b { flex: 1; }
 
@@ -146,7 +146,7 @@ input[type=text]:focus { outline: none; border-color: var(--accent); }
 .turnrow { display: flex; gap: 8px; }
 .turnrow .turn { flex: 1; min-width: 0; }
 .menu { display: none; width: 52px; flex: none; margin: 0; position: relative; font-size: 24px; padding: 0; }
-.menu.offline::after { content: ""; position: absolute; top: 6px; left: 6px; width: 12px; height: 12px; border-radius: 50%; background: var(--bad); }
+.menu.offline::after { content: ""; position: absolute; top: 6px; inset-inline-end: 6px; width: 12px; height: 12px; border-radius: 50%; background: var(--bad); }
 .trayrow { display: grid; gap: 8px; }
 .controls.off, .nudge.off { display: none; }
 .sheet .net { margin-bottom: 12px; }
@@ -258,7 +258,7 @@ input[type=text]:focus { outline: none; border-color: var(--accent); }
 .lobbyhead .home svg { width: 40px; height: 40px; display: block; }
 .players li { padding: 6px 0; }
 .sheet { position: relative; padding-top: 14px; }
-.closex { position: sticky; top: 0; float: left; width: 40px; min-height: 40px; margin: 0; padding: 0; font-size: 18px; z-index: 1; }
+.closex { position: sticky; top: 0; float: inline-end; width: 40px; min-height: 40px; margin: 0; padding: 0; font-size: 18px; z-index: 1; }
 .over .btn { margin-top: 6px; }
 @media (max-width: 899px) and (orientation: portrait), (orientation: landscape) and (max-height: 560px) {
   .msgrow { min-height: 44px; }
@@ -273,3 +273,19 @@ input[type=text]:focus { outline: none; border-color: var(--accent); }
 .setrow > span { flex: 0 0 34%; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .setrow .seg { flex: 1; }
 .setrow .seg .btn { min-height: 38px; font-size: 15px; padding: 2px 4px; }
+/* English uses the Latin font stack first */
+html[lang="en"] body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Vazirmatn", sans-serif; }
+/* Board zoom: the board grows inside a box of its normal size, which scrolls */
+.bscroll { display: flex; justify-content: center; max-width: 100%; }
+.bscroll.zoomed { display: block; overflow: auto; border-radius: 10px; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.bscroll.zoomed .board { max-width: none; min-width: 0; }
+.zoombtn { flex: none; width: 44px; min-height: 44px; margin: 0; padding: 0; font-size: 22px; line-height: 1; }
+.zoombtn.on { background: var(--accent); color: #fff; }
+/* Language switch with flags */
+.langsw { display: flex; gap: 6px; justify-content: center; margin-bottom: 4px; }
+.btn.lang { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: auto; margin: 0; min-height: 36px; padding: 4px 12px; font-size: 14px; background: transparent; border: 1px solid var(--line); }
+.btn.lang.on { background: #fff; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.flag { width: 26px; height: auto; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0,0,0,.18); flex: none; }
+.setrow .langsw { flex: 1; justify-content: stretch; margin: 0; }
+.setrow .btn.lang { flex: 1; padding: 2px 4px; }
+.zoombtn[hidden] { display: none; }
