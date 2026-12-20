@@ -1,5 +1,5 @@
 import * as R from "./rules.js";
-import { voice, joinVoice, leaveVoice, setMuted } from "./voice.js";
+import { voice, joinVoice, leaveVoice, setMic } from "./voice.js?v=12";
 
 // ---------------------------------------------------------------------------
 // Setup
@@ -15,23 +15,23 @@ const store = {
 
 const COLOR_NAMES = ["فیروزه‌ای", "زعفرانی", "اناری", "بنفش"];
 const ERRORS = {
-  bounds: "قطعه از صفحه بیرون می‌زند.",
-  occupied: "این خانه‌ها پُر هستند.",
-  edge: "قطعه نباید از پهلو به رنگ خودتان بچسبد.",
-  start: "اولین قطعه باید خانهٔ گوشهٔ رنگ شما را بپوشاند.",
-  corner: "قطعه باید دست‌کم از یک گوشه به رنگ خودتان بچسبد.",
-  used: "این قطعه قبلاً استفاده شده.",
-  "not-your-turn": "الان نوبت شما نیست.",
-  stale: "صفحه به‌روز شد. دوباره امتحان کنید.",
-  started: "این بازی شروع شده و جای خالی ندارد.",
-  full: "ظرفیت بازی پر است (۴ نفر).",
-  name: "لطفاً اسم خود را بنویسید.",
-  "need-players": "حداقل ۲ نفر لازم است.",
-  "host-only": "فقط سازندهٔ بازی می‌تواند این کار را بکند.",
-  "no-room": "این بازی پیدا نشد. لینک را دوباره بررسی کنید.",
-  network: "اتصال برقرار نشد. اینترنت را بررسی کنید و دوباره امتحان کنید.",
+  bounds: "بیرون از صفحه",
+  occupied: "این خانه‌ها پُر است",
+  edge: "از پهلو به رنگ خودتان چسبیده",
+  start: "باید خانهٔ گوشه را بپوشاند",
+  corner: "باید از گوشه به رنگ خودتان بچسبد",
+  used: "این قطعه استفاده شده",
+  "not-your-turn": "نوبت شما نیست",
+  stale: "صفحه به‌روز شد؛ دوباره بزنید",
+  started: "بازی شروع شده و جا ندارد",
+  full: "بازی پر است (۴ نفر)",
+  name: "اسم را بنویسید",
+  "need-players": "حداقل ۲ نفر لازم است",
+  "host-only": "فقط سازندهٔ بازی",
+  "no-room": "این بازی پیدا نشد",
+  network: "اتصال برقرار نشد؛ دوباره امتحان کنید",
 };
-const errText = (e) => ERRORS[e] || "خطایی پیش آمد. دوباره امتحان کنید.";
+const errText = (e) => ERRORS[e] || "خطا؛ دوباره امتحان کنید";
 
 const fa = (n) => String(n).replace(/[0-9]/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[d]);
 const num = (n) => `<bdi class="num">${n < 0 ? "−" + fa(-n) : fa(n)}</bdi>`;
@@ -214,7 +214,7 @@ function route() {
     S.code = code; S.state = null; S.error = null; S.watching = false; S.lastMoveNo = -1; S.lastLogKey = "";
     resetSelection(); S.trayColor = null; S.note = null;
     S.token = store.get("t:" + code);
-    app.innerHTML = `<p class="loading">در حال بارگذاری…</p>`;
+    app.innerHTML = `<p class="loading">…</p>`;
     connect(code);
   }
   render();
@@ -225,8 +225,9 @@ function roomLink(code) { return location.origin + location.pathname + "#" + cod
 function remember(code, name) {
   const list = (store.get("recent") || []).filter((r) => r.code !== code);
   list.unshift({ code, name, t: Date.now() });
-  store.set("recent", list.slice(0, 8));
+  store.set("recent", list.slice(0, 20));
 }
+function forget(code) { store.set("recent", (store.get("recent") || []).filter((r) => r.code !== code)); }
 
 // ---------------------------------------------------------------------------
 // Screens
@@ -244,26 +245,65 @@ function render() {
 }
 
 function renderHome() {
-  const recent = store.get("recent") || [];
   app.innerHTML = `<div class="wrap">
-    <div class="brand">${LOGO}<h1>گوشه</h1><p class="muted">بازی فکری خانوادگی: قطعه‌ها را گوشه‌به‌گوشه بچینید</p></div>
-    <button class="btn primary big" id="new">ساختن بازی جدید</button>
-    <button class="btn ghost" id="rules">قوانین بازی</button>
-    ${recent.length ? `<div class="card recent"><h3>بازی‌های من</h3>${recent.map((r) =>
-      `<a class="btn" href="#${esc(r.code)}"><span>${esc(r.name || "")}</span><span class="muted">کد ${esc(r.code)}</span></a>`).join("")}</div>` : ""}
-    <p class="muted" style="text-align:center">برای پیوستن به بازی دیگران، لینکی را که برایتان فرستاده‌اند باز کنید.</p>
+    <div class="brand">${LOGO}<h1>گوشه</h1></div>
+    <button class="btn primary big" id="new">بازی جدید</button>
+    <div id="mygames"></div>
+    <button class="btn ghost" id="rules">قوانین</button>
   </div>`;
   $("#rules").onclick = showRules;
   $("#new").onclick = async (e) => {
-    e.target.disabled = true; e.target.textContent = "در حال ساختن…";
+    e.target.disabled = true; e.target.textContent = "…";
     const res = await api("/api/rooms", { method: "POST" });
     if (res.code) location.hash = res.code;
-    else { e.target.disabled = false; e.target.textContent = "ساختن بازی جدید"; alert(errText(res.error)); }
+    else { e.target.disabled = false; e.target.textContent = "بازی جدید"; alert(errText(res.error)); }
   };
+  renderMyGames();
+  refreshMyGames();
+}
+
+// My games: unfinished ones (resume) and finished ones (results); each can be removed from the list.
+function renderMyGames() {
+  const el = $("#mygames");
+  if (!el) return;
+  const list = store.get("recent") || [];
+  if (!list.length) { el.innerHTML = ""; return; }
+  const row = (r, done) => {
+    const who = r.players ? r.players.map(esc).join("، ") : esc(r.name || "");
+    const tag = r.gone ? `<span class="tag gone">پاک شده</span>` : done ? `<span class="tag">تمام شد</span>` : r.lobby ? `<span class="tag wait">شروع نشده</span>` : "";
+    return `<div class="grow">
+      <div class="ginfo"><b>${who}</b><span class="muted">${tag}<bdi class="num">${esc(r.code)}</bdi></span></div>
+      ${r.gone ? "" : `<a class="btn small${done ? "" : " primary"}" href="#${esc(r.code)}">${done ? "نتیجه" : "ادامه"}</a>`}
+      <button class="btn small rm" data-rm="${esc(r.code)}" aria-label="حذف">✕</button>
+    </div>`;
+  };
+  const open = list.filter((r) => !r.done || r.gone), done = list.filter((r) => r.done && !r.gone);
+  el.innerHTML = `${open.length ? `<div class="card recent"><h3>در جریان</h3>${open.map((r) => row(r, false)).join("")}</div>` : ""}
+    ${done.length ? `<div class="card recent"><h3>تمام‌شده</h3>${done.map((r) => row(r, true)).join("")}</div>` : ""}`;
+  el.querySelectorAll("[data-rm]").forEach((b) => (b.onclick = () => {
+    if (!confirm("از فهرست حذف شود؟")) return;
+    forget(b.dataset.rm); renderMyGames();
+  }));
+}
+async function refreshMyGames() {
+  const list = store.get("recent") || [];
+  await Promise.all(list.map(async (r) => {
+    const st = await api(`/api/rooms/${r.code}/state`, {}, 1);
+    if (st.error === "no-room") { r.gone = true; return; }
+    if (!st.phase) return;
+    r.gone = false;
+    r.lobby = st.phase === "lobby";
+    r.done = !!(st.game && st.game.over);
+    r.players = st.players.map((p) => p.name);
+  }));
+  // Keep removals made meanwhile: update only entries still in the list.
+  const now = store.get("recent") || [];
+  store.set("recent", now.map((x) => list.find((r) => r.code === x.code) || x));
+  if (!S.code) renderMyGames();
 }
 
 function renderError() {
-  app.innerHTML = `<div class="wrap"><div class="card"><h2>مشکلی پیش آمد</h2><p>${errText(S.error)}</p></div>
+  app.innerHTML = `<div class="wrap"><div class="card"><p>${errText(S.error)}</p></div>
     <a class="btn primary" href="#">صفحهٔ اول</a></div>`;
 }
 
@@ -279,11 +319,10 @@ function settingsHTML(host, inLobby) {
   const levels = (cur, seat) => ["easy", "medium", "hard"].map((l) => seg("botLevel", l, LEVEL_NAMES[l], cur === l, seat)).join("");
   const bots = S.state.players.map((p, i) => ({ p, i })).filter((x) => x.p.bot);
   return `<div class="settings">
-    ${bots.map(({ p, i }) => `<div class="setrow"><span>هوش ${BOT} ${esc(p.name)}:</span><div class="seg">${levels(p.level, i)}</div></div>`).join("")}
-    ${inLobby && S.state.players.length < 4 ? `<div class="setrow"><span>هوش ربات‌هایی که از این به بعد اضافه می‌شوند:</span><div class="seg">${levels(st.botLevel)}</div></div>` : ""}
-    <div class="setrow"><span>نقطه‌های راهنما روی صفحه:</span><div class="seg">
+    ${bots.map(({ p, i }) => `<div class="setrow"><span>${BOT} ${esc(p.name)}</span><div class="seg">${levels(p.level, i)}</div></div>`).join("")}
+    ${inLobby && S.state.players.length < 4 ? `<div class="setrow"><span>${BOT} ربات بعدی</span><div class="seg">${levels(st.botLevel)}</div></div>` : ""}
+    <div class="setrow"><span>نقطه‌های راهنما</span><div class="seg">
       ${seg("hints", "1", "روشن", st.hints)}${seg("hints", "0", "خاموش", !st.hints)}</div></div>
-    ${host ? "" : `<p class="muted">فقط سازندهٔ بازی می‌تواند این‌ها را تغییر دهد.</p>`}
   </div>`;
 }
 function wireSettings(root) {
@@ -300,8 +339,8 @@ function wireSettings(root) {
 }
 function playersList(s, canRemoveBots) {
   return `<ul class="players">${s.players.map((p, i) => `<li>${p.bot ? `<span aria-hidden="true">${BOT}</span>` : `<span class="dot ${p.online ? "online" : "offline"}"></span>`}
-    <b>${esc(p.name)}</b>${p.bot ? `<span class="muted">${botLabel(p)}</span>` : ""}${i === 0 ? `<span class="muted">(سازنده)</span>` : ""}${i === s.you ? `<span class="muted">(شما)</span>` : ""}
-    ${p.bot && canRemoveBots ? `<button class="btn small" style="margin:0 auto 0 0" data-rmbot="${i}">حذف</button>` : ""}</li>`).join("")}</ul>`;
+    <b>${esc(p.name)}</b>${p.bot ? `<span class="muted">${botLabel(p)}</span>` : ""}${i === s.you ? `<span class="muted">(شما)</span>` : ""}${p.voice ? `<span>🎤</span>` : ""}
+    ${p.bot && canRemoveBots ? `<button class="btn small rm" style="margin:0 auto 0 0" data-rmbot="${i}" aria-label="حذف">✕</button>` : ""}</li>`).join("")}</ul>`;
 }
 
 function renderJoin() {
@@ -310,21 +349,19 @@ function renderJoin() {
   // Don't wipe what the person is typing when an update arrives: refresh only the list.
   if ($("#name") && !full) {
     const pl = $("#plist");
-    if (pl) pl.innerHTML = s.players.length ? `<h3>کسانی که آمده‌اند</h3>${playersList(s)}` : "";
+    if (pl) pl.innerHTML = s.players.length ? playersList(s) : "";
     return;
   }
   app.innerHTML = `<div class="wrap">
     <div class="brand">${LOGO}<h1>گوشه</h1></div>
     <div class="card">
       ${full ? `<p>${ERRORS.full}</p>` : `
-      <h2>به بازی خوش آمدید</h2>
-      <label for="name">اسم شما:</label>
-      <input type="text" id="name" maxlength="20" autocomplete="nickname" value="${esc(store.get("name") || "")}" placeholder="اسم خود را بنویسید">
-      <button class="btn primary big" id="join">ورود به بازی</button>
+      <input type="text" id="name" maxlength="20" autocomplete="nickname" value="${esc(store.get("name") || "")}" placeholder="اسم شما" aria-label="اسم شما">
+      <button class="btn primary big" id="join">ورود</button>
       <p class="muted" id="err"></p>`}
     </div>
-    <div class="card" id="plist">${s.players.length ? `<h3>کسانی که آمده‌اند</h3>${playersList(s)}` : ""}</div>
-    <button class="btn ghost" id="rules">قوانین بازی</button>
+    <div class="card" id="plist">${s.players.length ? playersList(s) : ""}</div>
+    <button class="btn ghost" id="rules">قوانین</button>
   </div>`;
   $("#rules").onclick = showRules;
   if (full) return;
@@ -348,15 +385,14 @@ function renderClaim() {
   const s = S.state;
   app.innerHTML = `<div class="wrap">
     <div class="brand">${LOGO}<h1>گوشه</h1></div>
-    <div class="card"><h2>این بازی شروع شده است</h2>
-      <p>اگر قبلاً در این بازی بودید (مثلاً با گوشی دیگری)، روی اسم خودتان بزنید:</p>
-      ${s.players.map((p, i) => p.bot ? "" : `<button class="btn" data-seat="${i}">من ${esc(p.name)} هستم</button>`).join("")}
+    <div class="card"><h3>شما کدامید؟</h3>
+      ${s.players.map((p, i) => p.bot ? "" : `<button class="btn" data-seat="${i}">${esc(p.name)}</button>`).join("")}
     </div>
-    <button class="btn ghost" id="watch">فقط تماشا می‌کنم</button>
+    <button class="btn ghost" id="watch">فقط تماشا</button>
   </div>`;
   app.querySelectorAll("[data-seat]").forEach((b) => (b.onclick = async () => {
     const seat = +b.dataset.seat;
-    if (!confirm(`مطمئنید که شما ${s.players[seat].name} هستید؟`)) return;
+    if (!confirm(`شما ${s.players[seat].name} هستید؟`)) return;
     const res = await post(S.code, { type: "claim", seat });
     if (res.token) {
       S.token = res.token; store.set("t:" + S.code, res.token); remember(S.code, s.players[seat].name);
@@ -373,8 +409,8 @@ function shareButtons(code) {
     <div class="share">
       <a class="btn" style="background:#d7f0dc" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">واتساپ</a>
       <a class="btn" style="background:#d6eaf7" target="_blank" rel="noopener" href="https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent("بیا با هم «گوشه» بازی کنیم!")}">تلگرام</a>
-      <button class="btn" data-copy="${esc(link)}">کپی لینک</button>
-      ${navigator.share ? `<button class="btn" data-share="1">اشتراک…</button>` : ""}
+      <button class="btn" data-copy="${esc(link)}">کپی</button>
+      ${navigator.share ? `<button class="btn" data-share="1">اشتراک</button>` : ""}
     </div>`;
 }
 function wireShare(root, code) {
@@ -383,7 +419,7 @@ function wireShare(root, code) {
     navigator.share({ title: "گوشه", text: "بیا با هم «گوشه» بازی کنیم!", url: roomLink(code) }).catch(() => {})));
 }
 function copyText(text, btn) {
-  const done = (ok) => { if (btn) { const t = btn.textContent; btn.textContent = ok ? "کپی شد ✓" : "کپی نشد"; setTimeout(() => (btn.textContent = t), 1800); } };
+  const done = (ok) => { if (btn) { const t = btn.textContent; btn.textContent = ok ? "✓" : "✗"; setTimeout(() => (btn.textContent = t), 1800); } };
   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(() => done(true), () => fallback());
   else fallback();
   function fallback() {
@@ -399,24 +435,19 @@ function renderLobby() {
   const s = S.state;
   const host = s.you === 0, n = s.players.length;
   app.innerHTML = `<div class="wrap">
-    <div class="brand" style="margin:8px 0 14px">${LOGO}<h1>گوشه</h1></div>
-    <div class="card"><h2>دعوت از خانواده</h2>
-      <p class="muted">این لینک را بفرستید. هر کس بازش کند و اسمش را بنویسد وارد بازی می‌شود (۲ تا ۴ نفر).</p>
-      ${shareButtons(s.code)}
-    </div>
-    <div class="card"><h3>بازیکن‌ها (${fa(n)} از ۴)</h3>${playersList(s, host)}
-      ${host && n < 4 ? `<button class="btn" id="addBot" style="margin-top:10px">${BOT} افزودن ربات</button>` : ""}</div>
-    <div class="card" id="voiceCard">${voiceCardHTML()}</div>
-    <div class="card"><h3>تنظیمات</h3>${settingsHTML(host, true)}</div>
+    <div class="lobbyhead"><a href="#" class="home" aria-label="صفحهٔ اول">${LOGO}</a><h2>دعوت</h2>
+      <button class="btn vbtn" id="voiceBtn" aria-label="میکروفون">🎤</button></div>
+    <div class="card">${shareButtons(s.code)}</div>
+    <div class="card"><h3>بازیکن‌ها ${fa(n)}/۴</h3>${playersList(s, host)}
+      ${host && n < 4 ? `<button class="btn" id="addBot" style="margin-top:8px">+ ${BOT} ربات</button>` : ""}</div>
+    <div class="card">${settingsHTML(host, true)}</div>
     ${host
       ? (n < 4
-          ? `<button class="btn primary big" id="startFill">شروع بازی (${fa(4 - n)} جای خالی با ربات)</button>
-             ${n >= 2 ? `<button class="btn ghost" id="start">شروع با همین ${fa(n)} بازیکن، بدون ربات</button>` : ""}
-             <p class="muted" style="text-align:center">می‌توانید منتظر بمانید تا بقیه بیایند، یا همین الان با ربات‌ها بازی کنید.</p>`
-          : `<button class="btn primary big" id="start">شروع بازی با ${fa(n)} نفر</button>`)
-      : `<div class="card"><p>منتظر بمانید تا <b>${esc(s.players[0].name)}</b> بازی را شروع کند.</p></div>`}
-    <button class="btn ghost" id="rules">قوانین بازی</button>
-    <button class="btn small" id="leave" style="margin:12px auto 0">خروج از این بازی</button>
+          ? `<button class="btn primary big" id="startFill">شروع (+${fa(4 - n)} ${BOT})</button>
+             ${n >= 2 ? `<button class="btn ghost" id="start">شروع بدون ربات</button>` : ""}`
+          : `<button class="btn primary big" id="start">شروع</button>`)
+      : `<div class="card"><p class="muted">منتظر شروع توسط <b>${esc(s.players[0].name)}</b></p></div>`}
+    <div class="row"><button class="btn ghost" id="rules">قوانین</button><button class="btn ghost" id="leave">خروج</button></div>
   </div>`;
   wireShare(app, s.code);
   $("#rules").onclick = showRules;
@@ -426,13 +457,14 @@ function renderLobby() {
     if (res.error) { alert(errText(res.error)); btn.disabled = false; } else setState(res.state);
   });
   wireSettings(app);
-  wireVoiceCard();
+  $("#voiceBtn").onclick = voiceTap;
+  renderVoice();
   act($("#start"), { type: "start" });
   act($("#startFill"), { type: "start", fill: true });
   act($("#addBot"), { type: "addBot" });
   app.querySelectorAll("[data-rmbot]").forEach((b) => act(b, { type: "removeBot", seat: +b.dataset.rmbot }));
   $("#leave").onclick = async () => {
-    if (!confirm("از این بازی خارج می‌شوید؟")) return;
+    if (!confirm("خروج از بازی؟")) return;
     const res = await post(S.code, { type: "leave" });
     if (!res.error) { store.set("t:" + S.code, null); S.token = null; connect(S.code); setState(res.state); }
   };
@@ -449,27 +481,15 @@ function renderGame() {
       <div class="top">
         <div class="turnrow">
           <div id="turn" class="turn"></div>
-          <button class="btn vbtn" id="voiceBtn" aria-label="گفتگوی صوتی">🎤</button>
+          <button class="btn vbtn" id="voiceBtn" aria-label="میکروفون">🎤</button>
           <button class="btn menu" id="menuBtn" aria-label="منو">☰</button>
         </div>
         <div id="scores" class="scores"></div>
       </div>
       <div class="boardwrap"><div id="board" class="board" dir="ltr" role="grid" aria-label="صفحهٔ بازی"></div></div>
       <div class="side">
-        <div id="msg" class="msg"></div>
+        <div class="msgrow"><div id="msg" class="msg"></div><button class="btn confirm" id="ok">✓ تأیید</button></div>
         <div id="over"></div>
-        <div id="controls" class="controls">
-          <button class="btn" id="rot">⟳ چرخش</button>
-          <button class="btn" id="flip">⇋ آینه</button>
-          <button class="btn confirm" id="ok">✓ تأیید</button>
-          <button class="btn" id="cancel" aria-label="لغو">✕</button>
-        </div>
-        <div id="nudge" class="nudge">
-          <button class="btn" data-d="0,-1" aria-label="چپ">←</button>
-          <button class="btn" data-d="-1,0" aria-label="بالا">↑</button>
-          <button class="btn" data-d="1,0" aria-label="پایین">↓</button>
-          <button class="btn" data-d="0,1" aria-label="راست">→</button>
-        </div>
         <div class="trayrow">
           <div id="tabs" class="tabs"></div>
           <div id="tray" class="tray"></div>
@@ -477,7 +497,7 @@ function renderGame() {
         <div class="net" id="net"></div>
         <div class="footer">
           <button class="btn small" id="rulesBtn">قوانین</button>
-          <button class="btn small" id="shareBtn">دعوت / لینک</button>
+          <button class="btn small" id="shareBtn">لینک</button>
           <button class="btn small" id="setBtn">تنظیمات</button>
           <a class="btn small" href="#">صفحهٔ اول</a>
         </div>
@@ -502,31 +522,19 @@ function renderGame() {
       const r = Math.floor(((e.clientY - rect.top - 5) / inner) * R.SIZE);
       if (R.inBounds(r, c)) tapCell(r, c);
     });
-    $("#rot").onclick = () => turnPiece(R.rotateT);
-    $("#flip").onclick = () => turnPiece(R.flipT);
-    $("#cancel").onclick = () => { resetSelection(); S.note = null; renderGame(); };
     $("#ok").onclick = confirmMove;
-    app.querySelectorAll("#nudge [data-d]").forEach((b) => (b.onclick = () => {
-      if (!S.pos) return;
-      const [dr, dc] = b.dataset.d.split(",").map(Number);
-      S.pos = { row: S.pos.row + dr, col: S.pos.col + dc };
-      S.anchor = null; S.options = [];
-      renderGame();
-    }));
     $("#rulesBtn").onclick = showRules;
     $("#shareBtn").onclick = showShare;
     $("#setBtn").onclick = showSettings;
     $("#voiceBtn").onclick = voiceTap;
     // On phones the footer is folded into this menu, to keep the whole game on one screen.
     $("#menuBtn").onclick = () => {
-      const m = openModal(`<h2>منو</h2><div class="net" id="menuNet"></div>
-        <button class="btn" id="mVoice">🎤 گفتگوی صوتی</button>
-        <button class="btn" id="mRules">قوانین بازی</button>
-        <button class="btn" id="mShare">دعوت / لینک بازی</button>
+      const m = openModal(`<div class="net" id="menuNet"></div>
+        <button class="btn" id="mRules">قوانین</button>
+        <button class="btn" id="mShare">لینک بازی</button>
         <button class="btn" id="mSet">تنظیمات</button>
         <a class="btn" href="#" id="mHome">صفحهٔ اول</a>`);
       m.querySelector("#menuNet").innerHTML = $("#net").innerHTML;
-      m.querySelector("#mVoice").onclick = showVoice;
       m.querySelector("#mRules").onclick = showRules;
       m.querySelector("#mShare").onclick = showShare;
       m.querySelector("#mSet").onclick = showSettings;
@@ -545,80 +553,46 @@ function renderGame() {
 // ---------------------------------------------------------------------------
 // Voice chat
 // ---------------------------------------------------------------------------
-voice.onchange = () => {
-  if (!S.state) return;
-  if (S.state.phase === "lobby") { const c = $("#voiceCard"); if (c) { c.innerHTML = voiceCardHTML(); wireVoiceCard(); } }
-  else renderVoice();
-  const m = $("#voiceModal"); if (m) m.innerHTML = voiceModalBody();
-  if (m) wireVoiceModal();
+voice.onchange = () => renderVoice();
+voice.onevent = (e) => {
+  if (e === "auto-off") { toast("🔇 میکروفون خاموش شد"); syncMyVoice(); }
+  if (e === "muted-talk") toast("🔇 میکروفون شما خاموش است");
 };
 
-const MIC_HELP = "میکروفون در دسترس نیست. وقتی مرورگر پرسید، اجازهٔ میکروفون را بدهید. اگر بازی را داخل واتساپ یا تلگرام باز کرده‌اید، آن را در کروم یا سافاری باز کنید.";
+const MIC_HELP = "میکروفون در دسترس نیست. اجازهٔ میکروفون را بدهید، یا بازی را در کروم/سافاری باز کنید (نه داخل واتساپ/تلگرام).";
 
-async function startVoice() {
+// One button: mic on / off. The first tap also connects to the voice chat.
+async function voiceTap() {
   const s = S.state;
-  if (!s || s.you === null) return;
-  const ok = await joinVoice(API, S.code, s.you, s.players[s.you].name);
-  if (ok) post(S.code, { type: "voice", on: true }).then((r) => r.state && setState(r.state));
-  else if (voice.error === "mic") alert(MIC_HELP);
+  if (!s || s.you === null || voice.joining) return;
+  if (!voice.on) {
+    const ok = await joinVoice(API, S.code, s.you, s.players[s.you].name);
+    if (!ok) { if (voice.error === "mic") alert(MIC_HELP); return; }
+  } else setMic(!voice.mic);
+  syncMyVoice();
 }
 function stopVoice() {
-  const code = S.code;
+  const code = S.code, wasOn = voice.mic;
   leaveVoice();
-  if (code && S.token) post(code, { type: "voice", on: false }).then((r) => r.state && setState(r.state));
+  if (code && S.token && wasOn) post(code, { type: "voice", on: false });
 }
-function voiceTap() {
-  if (voice.joining) return;
-  if (!voice.on) startVoice(); else showVoice();
-}
-
+// Tell the others whether my mic is on (shown as 🎤 on my name).
 let voiceSyncAt = 0;
+function syncMyVoice() {
+  if (!S.code || !S.token) return;
+  voiceSyncAt = Date.now();
+  post(S.code, { type: "voice", on: voice.mic }).then((r) => r.state && setState(r.state));
+}
 function syncVoicePresence(prev, s) {
   if (s.you === null || !s.players[s.you]) return;
   const mine = !!s.players[s.you].voice;
-  // Keep what the others see in step with what this page is really doing.
-  if (Date.now() - voiceSyncAt > 5000 && !voice.joining && mine !== voice.on) {
-    voiceSyncAt = Date.now();
-    post(S.code, { type: "voice", on: voice.on });
-  }
-  // Tell people not in the call when someone joins it.
-  if (prev && !voice.on && s.phase === "playing") {
+  if (Date.now() - voiceSyncAt > 5000 && !voice.joining && mine !== voice.mic) syncMyVoice();
+  // Someone turned their mic on while mine is off: say so briefly.
+  if (prev && !voice.mic) {
     s.players.forEach((p, i) => {
-      if (i !== s.you && p.voice && !(prev.players[i] && prev.players[i].voice)) note(`${esc(p.name)} وارد گفتگوی صوتی شد. برای پیوستن، دکمهٔ 🎤 را بزنید.`, "ok");
+      if (i !== s.you && p.voice && !(prev.players[i] && prev.players[i].voice)) toast(`🎤 ${esc(p.name)}`);
     });
   }
-}
-
-function voiceMembers() {
-  const s = S.state;
-  return s.players.map((p, i) => ({ p, i })).filter((x) => x.p.voice || (voice.on && x.i === s.you));
-}
-function memberLine({ p, i }) {
-  const s = S.state;
-  const talking = voice.speaking.has(i);
-  const status = i === s.you ? (voice.muted ? "میکروفون شما خاموش است" : "شما") : voice.on ? (voice.connected.has(i) ? "وصل" : "در حال وصل شدن…") : "";
-  return `<li class="${talking ? "talking" : ""}"><span class="mic">${talking ? "🔊" : "🎤"}</span><b>${esc(p.name)}</b><span class="muted">${status}</span></li>`;
-}
-function voiceCardHTML() {
-  const s = S.state, members = voiceMembers();
-  const list = members.length ? `<ul class="vlist">${members.map(memberLine).join("")}</ul>` : `<p class="muted">هنوز کسی در گفتگوی صوتی نیست.</p>`;
-  const btns = voice.on
-    ? `<div class="row"><button class="btn" id="vMute">${voice.muted ? "🎤 روشن کردن میکروفون" : "🔇 خاموش کردن میکروفون"}</button><button class="btn" id="vLeave">خروج از گفتگو</button></div>`
-    : `<button class="btn primary" id="vJoin" ${voice.joining ? "disabled" : ""}>${voice.joining ? "در حال وصل شدن…" : "🎤 ورود به گفتگوی صوتی"}</button>`;
-  return `<h3>گفتگوی صوتی</h3>${list}${s.you === null ? "" : btns}
-    ${voice.error === "net" ? `<p class="muted">اتصال صدا قطع شد؛ دوباره وصل می‌شویم…</p>` : ""}`;
-}
-function wireVoiceCard(root = document) {
-  const j = root.querySelector("#vJoin"), mu = root.querySelector("#vMute"), l = root.querySelector("#vLeave");
-  if (j) j.onclick = startVoice;
-  if (mu) mu.onclick = () => setMuted(!voice.muted);
-  if (l) l.onclick = stopVoice;
-}
-function voiceModalBody() { return voiceCardHTML(); }
-function wireVoiceModal() { wireVoiceCard($("#voiceModal")); }
-function showVoice() {
-  openModal(`<div id="voiceModal">${voiceModalBody()}</div>`);
-  wireVoiceModal();
 }
 
 function renderVoice() {
@@ -626,10 +600,20 @@ function renderVoice() {
   if (!b || !S.state) return;
   const s = S.state;
   const others = s.players.some((p, i) => i !== s.you && p.voice);
-  b.className = "btn vbtn" + (voice.on ? (voice.muted ? " muted" : " live") : others ? " invite" : "") + (voice.joining ? " joining" : "");
-  b.textContent = voice.joining ? "…" : voice.on && voice.muted ? "🔇" : "🎤";
+  b.className = "btn vbtn" + (voice.mic ? " live" : " off") + (!voice.mic && others ? " invite" : "") + (voice.joining ? " joining" : "");
+  b.textContent = voice.joining ? "…" : voice.mic ? "🎤" : "🔇";
+  b.setAttribute("aria-pressed", voice.mic ? "true" : "false");
   b.style.display = s.you === null ? "none" : "";
   app.querySelectorAll(".chip[data-seat]").forEach((c) => c.classList.toggle("talking", voice.speaking.has(+c.dataset.seat)));
+}
+
+let toastTimer = 0;
+function toast(html) {
+  let t = $("#toast");
+  if (!t) { t = document.createElement("div"); t.id = "toast"; t.className = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
+  t.innerHTML = html; t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 3000);
 }
 
 function showSettings() { const m = openModal(`<h2>تنظیمات</h2>${settingsHTML(you() === 0, false)}`); wireSettings(m); }
@@ -649,7 +633,7 @@ function renderTurn() {
   const g = game(), el = $("#turn");
   if (g.over) {
     el.className = "turn"; el.style.background = "var(--wood)";
-    el.innerHTML = `🏁 بازی تمام شد!`;
+    el.innerHTML = `🏁 پایان بازی`;
     return;
   }
   const color = g.turn, ctrl = g.controller, shared = R.seatOfColor(g.playerCount, color) === -1;
@@ -657,12 +641,12 @@ function renderTurn() {
   const online = ctrlP.online;
   el.style.background = `var(--c${color})`;
   el.className = "turn" + (myTurn() ? " mine" : "");
-  const colorTxt = shared ? `رنگ مشترک ${COLOR_NAMES[color]}` : `رنگ ${COLOR_NAMES[color]}`;
+  const colorTxt = shared ? `${COLOR_NAMES[color]} (مشترک)` : COLOR_NAMES[color];
   el.innerHTML = myTurn()
-    ? `<span class="sw" style="background:var(--c${color})"></span><div>نوبت شماست!<small>${colorTxt}</small></div>`
+    ? `<span class="sw" style="background:var(--c${color})"></span><div>نوبت شما<small>${colorTxt}</small></div>`
     : ctrlP.bot
-      ? `<span class="sw" style="background:var(--c${color})"></span><div>نوبت ${BOT} ${esc(seatName(ctrl))} ${botLabel(ctrlP)}<small>${colorTxt} — در حال فکر کردن…</small></div>`
-      : `<span class="sw" style="background:var(--c${color})"></span><div>نوبت ${esc(seatName(ctrl))}<small>${colorTxt}${online ? "" : " — الان آنلاین نیست؛ بازی منتظرش می‌ماند"}</small></div>`;
+      ? `<span class="sw" style="background:var(--c${color})"></span><div>${BOT} ${esc(seatName(ctrl))}<small>${colorTxt} · …</small></div>`
+      : `<span class="sw" style="background:var(--c${color})"></span><div>نوبت ${esc(seatName(ctrl))}<small>${colorTxt}${online ? "" : " · آفلاین"}</small></div>`;
 }
 
 function renderScores() {
@@ -724,47 +708,40 @@ function renderMsg() {
   const el = $("#msg"), g = game();
   let text, kind = "";
   if (S.note) { text = S.note; kind = S.noteKind; }
-  else if (g.over) text = "بازی تمام شد. امتیازها را پایین ببینید.";
-  else if (you() === null) text = "شما در حال تماشای بازی هستید.";
-  else if (!myTurn() && S.state.players[g.controller] && S.state.players[g.controller].bot) text = "ربات دارد حرکتش را می‌زند…";
-  else if (!myTurn()) text = `منتظر نوبت ${esc(seatName(g.controller))} بمانید. هر وقت نوبت شما شد، اینجا خبر می‌دهیم.`;
-  else if (S.sending) text = "در حال فرستادن حرکت…";
-  else if (!S.sel) text = "۱. یک قطعه انتخاب کنید.";
+  else if (g.over) text = "پایان بازی";
+  else if (you() === null) text = "تماشا";
+  else if (!myTurn()) text = `منتظر ${esc(seatName(g.controller))}…`;
+  else if (S.sending) text = "…";
+  else if (!S.sel) text = "یک قطعه انتخاب کنید";
   else if (!S.pos) {
-    if (!settings().hints) text = "۲. روی صفحه، جایی که می‌خواهید قطعه برود بزنید.";
-    else text = computeHighlights().size
-      ? "۲. روی یکی از نقطه‌های روی صفحه بزنید."
-      : "این قطعه در این جهت جا نمی‌شود. «چرخش» یا «آینه» را بزنید یا قطعهٔ دیگری انتخاب کنید.";
+    const fits = !settings().hints || computeHighlights().size;
+    text = fits ? `جایش را روی صفحه بزنید <span class="hint">· چرخش: دوباره روی قطعه</span>` : "جا نمی‌شود؛ روی قطعه بزنید تا بچرخد";
   } else {
     const err = previewError();
-    if (err) { text = ERRORS[err] + " جای دیگری بزنید یا بچرخانید."; kind = "err"; }
-    else { text = "۳. اگر جایش درست است، «تأیید» را بزنید." + (S.options.length > 1 ? " (برای حالت دیگر، دوباره همان‌جا بزنید.)" : ""); kind = "ok"; }
+    if (err) { text = ERRORS[err]; kind = "err"; }
+    else { text = S.options.length > 1 ? `<span class="hint">حالت دیگر: دوباره همان‌جا</span>` : ""; kind = "ok"; }
   }
   el.className = "msg" + (kind ? " " + kind : "");
   el.innerHTML = text;
 }
 
+// The confirm button shows only when the piece is on a valid spot.
 function renderControls() {
-  const mine = myTurn() && !S.sending;
-  // Hidden rather than removed, so the upright phone layout keeps their space and nothing jumps.
-  $("#controls").classList.toggle("off", !myTurn());
-  $("#rot").disabled = !mine || !S.sel;
-  $("#flip").disabled = !mine || !S.sel;
-  $("#cancel").disabled = !mine || !S.sel;
-  $("#ok").disabled = !mine || !S.pos || previewError() !== null;
-  $("#nudge").classList.toggle("off", !(mine && S.pos));
+  const ready = myTurn() && !S.sending && !!S.pos && previewError() === null;
+  $("#ok").classList.toggle("off", !ready);
+  $("#ok").disabled = !ready;
 }
 
 // Upright phones: the board gets whatever height is left after everything else,
-// keeping at least 76px for one row of pieces.
+// keeping room for two rows of pieces.
 const PHONE_UPRIGHT = matchMedia("(max-width: 899px) and (orientation: portrait)");
 function fitBoard() {
   const board = $("#board"), gameEl = app.querySelector(".game");
   if (!board || !gameEl) return;
   if (!PHONE_UPRIGHT.matches || gameEl.classList.contains("ended")) { board.style.width = ""; return; }
   const h = (sel) => { const e = gameEl.querySelector(sel); return e ? e.offsetHeight : 0; };
-  const gap = 6, pad = 12, trayMin = innerWidth >= 600 ? 146 : 76; // tablets: keep two rows of pieces
-  const other = h(".top") + h("#msg") + h("#controls") + h("#nudge") + trayMin + gap * 5 + pad;
+  const gap = 6, pad = 12, trayMin = 154; // two rows of 64px pieces with gaps and padding
+  const other = h(".top") + h(".msgrow") + trayMin + gap * 3 + pad;
   const size = Math.max(220, Math.min(innerWidth - 16, 880, innerHeight - other));
   board.style.width = size + "px";
 }
@@ -804,33 +781,38 @@ function renderTray() {
   const tabColors = [...mine];
   if (myTurn() && !tabColors.includes(g.turn)) tabColors.push(g.turn);
   tabs.innerHTML = tabColors.length > 1 ? tabColors.map((c) =>
-    `<button class="btn${c === S.trayColor ? " on" : ""}" data-c="${c}" style="background:var(--c${c}s)"><span class="tl">قطعه‌های </span>${COLOR_NAMES[c]}</button>`).join("") : "";
+    `<button class="btn${c === S.trayColor ? " on" : ""}" data-c="${c}" style="background:var(--c${c}s)">${COLOR_NAMES[c]}</button>`).join("") : "";
   tabs.querySelectorAll("[data-c]").forEach((b) => (b.onclick = () => {
     if (myTurn()) return; // on your turn the tray follows the color that moves
     S.trayColor = +b.dataset.c; renderTray();
   }));
 
   const color = S.trayColor;
-  if (color === null || color === undefined) { tray.innerHTML = `<div class="empty">شما قطعه‌ای ندارید (تماشاگر).</div>`; return; }
+  if (color === null || color === undefined) { tray.innerHTML = `<div class="empty">تماشا</div>`; return; }
   const canPick = myTurn() && color === g.turn && !S.sending;
   const pieces = [...g.remaining[color]].sort((a, b) => R.PIECE_SIZES[b] - R.PIECE_SIZES[a] || a - b);
-  if (!pieces.length) { tray.innerHTML = `<div class="empty">همهٔ قطعه‌های این رنگ روی صفحه است! 🎉</div>`; return; }
+  if (!pieces.length) { tray.innerHTML = `<div class="empty">🎉</div>`; return; }
   const stuck = canPick ? stuckPieces(color) : new Set();
   tray.innerHTML = pieces.map((p) => {
     const sel = S.sel && S.sel.piece === p;
     const orient = sel ? S.sel.orient : 0;
     return `<button class="piece${sel ? " sel" : ""}${stuck.has(p) ? " stuck" : ""}" data-p="${p}" ${canPick ? "" : "disabled"}
-      aria-label="قطعهٔ ${fa(R.PIECE_SIZES[p])} خانه‌ای">${pieceSVG(p, orient, color)}</button>`;
+      aria-label="قطعهٔ ${fa(R.PIECE_SIZES[p])} خانه‌ای${sel ? "، بزنید تا بچرخد" : ""}">${pieceSVG(p, orient, color)}${sel
+        ? `<span class="rotmark" aria-hidden="true">⟳</span><span class="flipbtn" data-flip role="button" aria-label="آینه">⇋</span>` : ""}</button>`;
   }).join("");
-  tray.querySelectorAll("[data-p]").forEach((b) => (b.onclick = () => selectPiece(+b.dataset.p)));
+  tray.querySelectorAll("[data-p]").forEach((b) => (b.onclick = (e) => {
+    const p = +b.dataset.p;
+    if (S.sel && S.sel.piece === p) turnPiece(e.target.closest("[data-flip]") ? R.flipT : R.rotateT);
+    else selectPiece(p);
+  }));
 }
 
 function renderNet() {
   const el = $("#net");
   if (!el) return;
   const m = conn.mode;
-  const [cls, txt] = m === "live" ? ["online", "متصل"] : m === "poll" ? ["online", "متصل (حالت کم‌سرعت)"] : m === "offline" ? ["offline", "اتصال قطع است؛ دوباره وصل می‌شویم…"] : ["offline", "در حال اتصال…"];
-  el.innerHTML = `<span><span class="dot ${cls}"></span> ${txt}</span><span>کد بازی: <bdi class="num">${esc(S.code)}</bdi></span>`;
+  const [cls, txt] = m === "live" || m === "poll" ? ["online", "متصل"] : m === "offline" ? ["offline", "قطع؛ وصل می‌شویم…"] : ["offline", "…"];
+  el.innerHTML = `<span><span class="dot ${cls}"></span> ${txt}</span><bdi class="num">${esc(S.code)}</bdi>`;
   const mb = $("#menuBtn");
   if (mb) mb.classList.toggle("offline", cls === "offline");
 }
@@ -842,11 +824,12 @@ function renderOver() {
   const medals = ["🥇", "🥈", "🥉", ""];
   // Equal scores share a place.
   const place = order.map((o) => order.findIndex((x) => x.sc === o.sc));
-  el.innerHTML = `<div class="card over"><h2>نتیجهٔ بازی</h2><ol class="rank">${order.map((o, k) => `<li>
+  el.innerHTML = `<div class="card over"><ol class="rank">${order.map((o, k) => `<li>
       <span>${medals[place[k]] || fa(place[k] + 1)}</span>
       <span class="cols">${R.colorsOfSeat(g.playerCount, o.i).map((c) => `<span class="dot" style="background:var(--c${c});border-radius:3px"></span>`).join("")}</span>
       <b>${o.p.bot ? BOT + " " : ""}${esc(o.p.name)}${o.p.bot ? " " + botLabel(o.p) : ""}</b><span>${num(o.sc)}</span></li>`).join("")}</ol>
-    ${s.you === 0 ? `<button class="btn primary big" id="again">یک دست دیگر!</button>` : `<p class="muted">برای دست بعدی، ${esc(s.players[0].name)} باید «یک دست دیگر» را بزند.</p>`}
+    ${s.you === 0 ? `<button class="btn primary big" id="again">یک دست دیگر</button>` : ""}
+    <a class="btn ghost" href="#">صفحهٔ اول</a>
   </div>`;
   const again = $("#again");
   if (again) again.onclick = async () => {
@@ -862,7 +845,6 @@ function renderOver() {
 function selectPiece(p) {
   if (!myTurn()) return;
   S.note = null;
-  if (S.sel && S.sel.piece === p) { resetSelection(); return renderGame(); }
   S.sel = { piece: p, orient: 0 };
   S.pos = null; S.anchor = null; S.options = [];
   renderGame();
@@ -870,7 +852,7 @@ function selectPiece(p) {
 
 function tapCell(r, c) {
   if (!myTurn() || S.sending) return;
-  if (!S.sel) { note("اول یک قطعه از پایین انتخاب کنید.", ""); return renderGame(); }
+  if (!S.sel) { note("اول یک قطعه انتخاب کنید", ""); return renderGame(); }
   S.note = null;
   const g = game(), color = curColor(), first = R.isFirst(g, color);
   if (S.anchor && S.anchor[0] === r && S.anchor[1] === c && S.options.length > 1) {
@@ -912,7 +894,7 @@ async function confirmMove() {
   const res = await post(S.code, body);
   S.sending = false;
   if (res.ok) { resetSelection(); S.note = null; setState(res.state); return; }
-  if (res.error === "network") note(ERRORS.network + " قطعه هنوز انتخاب است؛ دوباره «تأیید» را بزنید.", "err");
+  if (res.error === "network") note(ERRORS.network, "err");
   else { note(errText(res.error), "err"); if (res.error === "stale" || res.error === "not-your-turn") resetSelection(); }
   if (res.state) setState(res.state); else renderGame();
 }
@@ -922,7 +904,7 @@ async function confirmMove() {
 // ---------------------------------------------------------------------------
 function openModal(html) {
   const m = $("#modal");
-  m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}<button class="btn primary" id="closeModal">بستن</button></div>`;
+  m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><button class="btn closex" id="closeModal" aria-label="بستن">✕</button>${html}</div>`;
   m.hidden = false;
   $("#closeModal").onclick = closeModal;
   m.onclick = (e) => { if (e.target === m) closeModal(); };
@@ -939,36 +921,30 @@ function miniGrid(cells) {
 }
 
 function showRules() {
-  openModal(`<h2>قوانین «گوشه»</h2>
+  openModal(`<h2>قوانین</h2>
     <ul>
-      <li>هر رنگ <b>۲۱ قطعه</b> دارد. هدف این است که تا جای ممکن قطعه‌های بیشتری روی صفحه بگذارید.</li>
-      <li><b>اولین قطعه</b> هر رنگ باید <b>خانهٔ گوشهٔ</b> همان رنگ را بپوشاند (خانه‌ای که کم‌رنگ رنگی شده).</li>
-      <li>بعد از آن، هر قطعهٔ تازه باید دست‌کم <b>از یک گوشه</b> به قطعه‌ای از رنگ خودتان بچسبد،
-        ولی <b>هیچ‌وقت از پهلو</b> به رنگ خودتان نچسبد. چسبیدن به رنگ‌های دیگر آزاد است.</li>
+      <li>هر رنگ ۲۱ قطعه دارد؛ تا می‌توانید بیشتر بگذارید.</li>
+      <li>قطعهٔ اول: خانهٔ گوشهٔ رنگ خودتان.</li>
+      <li>بعد: <b>گوشه‌به‌گوشه</b> با رنگ خودتان، <b>نه پهلوبه‌پهلو</b>. کنار رنگ‌های دیگر آزاد است.</li>
     </ul>
     <div class="illus">
-      <div>${miniGrid([[1, 1, 0], [1, 2, 0], [2, 3, 0], [3, 3, 0]])}<span class="yes">✓ درست</span><br>گوشه‌به‌گوشه</div>
-      <div>${miniGrid([[1, 1, 0], [1, 2, 0], [2, 2, 0], [2, 3, 0]])}<span class="no">✗ غلط</span><br>پهلوبه‌پهلو</div>
-      <div>${miniGrid([[1, 1, 0], [1, 2, 0], [2, 2, 2], [2, 3, 2]])}<span class="yes">✓ درست</span><br>رنگ دیگر</div>
+      <div>${miniGrid([[1, 1, 0], [1, 2, 0], [2, 3, 0], [3, 3, 0]])}<span class="yes">✓</span></div>
+      <div>${miniGrid([[1, 1, 0], [1, 2, 0], [2, 2, 0], [2, 3, 0]])}<span class="no">✗</span></div>
+      <div>${miniGrid([[1, 1, 0], [1, 2, 0], [2, 2, 2], [2, 3, 2]])}<span class="yes">✓</span></div>
     </div>
     <ul>
-      <li>اگر هیچ جایی برای قطعه‌هایتان نماند، آن رنگ <b>خودکار</b> کنار می‌رود. وقتی هیچ‌کس حرکتی نداشته باشد، بازی تمام می‌شود.</li>
-      <li><b>امتیاز:</b> برای هر خانهٔ باقی‌مانده در دستتان ۱ امتیاز کم می‌شود. اگر همهٔ ۲۱ قطعه را بگذارید ۱۵ امتیاز جایزه می‌گیرید،
-        و اگر آخرین قطعه‌تان تک‌خانه باشد ۵ امتیاز دیگر.</li>
-      <li><b>۲ نفر:</b> هر نفر دو رنگ دارد. <b>۳ نفر:</b> رنگ چهارم مشترک است؛ به نوبت آن را حرکت می‌دهید و امتیازی ندارد.</li>
+      <li>امتیاز: هر خانهٔ باقی‌مانده ۱−؛ همهٔ قطعه‌ها ۱۵+؛ آخری تک‌خانه ۵+.</li>
+      <li>۲ نفر: هر نفر دو رنگ. ۳ نفر: رنگ چهارم مشترک و بی‌امتیاز.</li>
     </ul>
-    <h3>چطور حرکت کنم؟</h3>
+    <h3>حرکت</h3>
     <ol>
-      <li>از پایین صفحه یک قطعه انتخاب کنید.</li>
-      <li>با «چرخش» و «آینه» جهتش را عوض کنید.</li>
-      <li>روی یکی از نقطه‌های صفحه بزنید تا جای قطعه را ببینید. با فلش‌ها می‌توانید جابه‌جایش کنید.</li>
-      <li>اگر درست بود، «تأیید» را بزنید.</li>
-    </ol>
-    <p class="muted">لازم نیست همه با هم آنلاین باشند: هر وقت نوبتتان شد، لینک را باز کنید و حرکتتان را بزنید.</p>`);
+      <li>قطعه را بزنید؛ دوباره بزنید تا بچرخد؛ ⇋ آینه.</li>
+      <li>جایش را روی صفحه بزنید، بعد «✓ تأیید».</li>
+    </ol>`);
 }
 
 function showShare() {
-  const m = openModal(`<h2>دعوت و لینک بازی</h2><p class="muted">با این لینک هر کس می‌تواند بازی را ببیند یا (اگر قبلاً بازیکن بوده) به جای خودش برگردد.</p>${shareButtons(S.code)}`);
+  const m = openModal(`<h2>لینک بازی</h2>${shareButtons(S.code)}`);
   wireShare(m, S.code);
 }
 

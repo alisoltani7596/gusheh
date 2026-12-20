@@ -224,3 +224,52 @@ input[type=text]:focus { outline: none; border-color: var(--accent); }
 .vlist li b { flex: 1; }
 .vlist li.talking b { color: var(--ok); }
 .vlist .muted { font-size: 14px; }
+
+/* Compact pass: message bar with the confirm button, piece gestures, my games, toast */
+.brand { margin: 8px 0 14px; }
+.brand svg { width: 60px; height: 60px; }
+.brand h1 { font-size: 32px; }
+.card { padding: 12px 14px; margin-bottom: 10px; }
+.card h3 { margin: 0 0 6px; }
+.msgrow { display: flex; gap: 6px; align-items: stretch; min-height: 48px; }
+.msgrow .msg { flex: 1; min-width: 0; min-height: 0; }
+.msgrow .confirm { flex: none; width: auto; margin: 0; padding: 0 18px; background: var(--ok); color: #fff; font-size: 19px; min-height: 0; }
+.msgrow .confirm.off { display: none; }
+.msg .hint { color: var(--muted); font-size: .88em; margin-inline-start: 4px; }
+.piece { position: relative; }
+.piece .rotmark { position: absolute; top: 1px; inset-inline-start: 4px; font-size: 13px; color: var(--muted); line-height: 1; pointer-events: none; }
+.piece .flipbtn { position: absolute; bottom: -2px; inset-inline-end: -2px; width: 26px; height: 22px; display: grid; place-items: center; border-radius: 8px 0 10px 0; background: var(--ink); color: #fff; font-size: 14px; line-height: 1; }
+.vbtn.off { background: var(--paper); color: var(--muted); }
+.toast { position: fixed; top: 10px; left: 50%; transform: translate(-50%, -140%); background: var(--ink); color: #fff; padding: 8px 16px; border-radius: 20px; font-size: 15px; z-index: 50; transition: transform .25s; pointer-events: none; max-width: 90vw; }
+.toast.show { transform: translate(-50%, 0); }
+.recent h3 { font-size: 15px; color: var(--muted); }
+.grow { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.grow:last-child { border-bottom: 0; }
+.ginfo { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ginfo b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+.ginfo .muted { font-size: 12.5px; display: flex; gap: 6px; align-items: center; }
+.grow .btn { margin: 0; min-height: 38px; padding: 0 12px; }
+.btn.rm { background: transparent; color: var(--muted); min-width: 38px; padding: 0 8px; box-shadow: none; }
+.tag { background: var(--ok); color: #fff; border-radius: 6px; padding: 0 6px; font-size: 11.5px; }
+.tag.wait { background: var(--wood); }
+.tag.gone { background: #b9a88f; }
+.lobbyhead { display: flex; align-items: center; gap: 10px; margin: 4px 0 10px; }
+.lobbyhead h2 { flex: 1; margin: 0; }
+.lobbyhead .home svg { width: 40px; height: 40px; display: block; }
+.players li { padding: 6px 0; }
+.sheet { position: relative; padding-top: 14px; }
+.closex { position: sticky; top: 0; float: left; width: 40px; min-height: 40px; margin: 0; padding: 0; font-size: 18px; z-index: 1; }
+.over .btn { margin-top: 6px; }
+@media (max-width: 899px) and (orientation: portrait), (orientation: landscape) and (max-height: 560px) {
+  .msgrow { min-height: 44px; }
+  .msgrow .msg { font-size: 14.5px; }
+}
+.card:empty { display: none; }
+.share { grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 6px; }
+.share .btn { margin: 0; min-height: 44px; }
+.link { margin-bottom: 8px; }
+.setrow { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+.setrow:last-child { margin-bottom: 0; }
+.setrow > span { flex: 0 0 34%; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setrow .seg { flex: 1; }
+.setrow .seg .btn { min-height: 38px; font-size: 15px; padding: 2px 4px; }
