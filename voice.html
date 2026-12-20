@@ -51,6 +51,7 @@ textarea { position:fixed; top:-1000px; }
     <div class="row" id="c-stun1"><div class="mark">…</div><div class="label">۳. سرور مسیریابی کلودفلر<div class="detail"></div></div></div>
     <div class="row" id="c-stun2"><div class="mark">…</div><div class="label">۴. سرور مسیریابی گوگل<div class="detail"></div></div></div>
     <div class="row" id="c-nat"><div class="mark">…</div><div class="label">۵. نوع اینترنت شما برای تماس مستقیم<div class="detail"></div></div></div>
+    <div class="row" id="c-turn"><div class="mark">…</div><div class="label">۶. سرور واسط کلودفلر (برای وقتی تماس مستقیم نشد)<div class="detail"></div></div></div>
   </div>
   <button class="big" id="start">شروع آزمایش</button>
 
@@ -66,8 +67,8 @@ textarea { position:fixed; top:-1000px; }
     </div>
   </div>
   <div class="card" style="margin-top:14px">
-    <div class="row" id="c-peer"><div class="mark">…</div><div class="label">۶. نفر دوم وصل شد<div class="detail"></div></div></div>
-    <div class="row" id="c-call"><div class="mark">…</div><div class="label">۷. تماس صوتی برقرار شد<div class="detail"></div><div class="meter"><i id="lvl-them"></i></div></div></div>
+    <div class="row" id="c-peer"><div class="mark">…</div><div class="label">۷. نفر دوم وصل شد<div class="detail"></div></div></div>
+    <div class="row" id="c-call"><div class="mark">…</div><div class="label">۸. تماس صوتی برقرار شد<div class="detail"></div><div class="meter"><i id="lvl-them"></i></div></div></div>
   </div>
   <div id="hearbox" class="hide">
     <p style="margin:16px 0 6px;font-weight:700">صدای طرف مقابل را می‌شنوید؟ (با هم حرف بزنید)</p>
@@ -150,6 +151,38 @@ textarea { position:fixed; top:-1000px; }
     });
   }
 
+  // --- 6. relay (TURN) -------------------------------------------------------
+  // The game server hands out short-lived relay passwords; the relay key itself stays on the server.
+  var relayCache = null;
+  function getRelay(code) {
+    if (relayCache) return Promise.resolve(relayCache);
+    return fetch(API + "/api/voice/" + (code || randomCode()) + "/ice", { cache: "no-store" })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { relayCache = j.iceServers || []; return relayCache; })
+      .catch(function () { return []; });
+  }
+  function testRelay() {
+    var t0 = Date.now();
+    return getRelay().then(function (servers) {
+      if (!servers.length) { set("c-turn", false, "هنوز راه‌اندازی نشده یا جوابی نیامد"); return; }
+      return new Promise(function (resolve) {
+        var pc = new RTCPeerConnection({ iceServers: servers, iceTransportPolicy: "relay" }), got = false;
+        var finish = function () {
+          try { pc.close(); } catch (e) {}
+          set("c-turn", got, got ? "در دسترس (" + fa(Date.now() - t0) + " میلی‌ثانیه)" : "در دسترس نیست");
+          resolve();
+        };
+        pc.createDataChannel("x");
+        pc.onicecandidate = function (e) {
+          if (!e.candidate) return finish();
+          if (/ typ relay /.test(e.candidate.candidate) && !got) { got = true; finish(); }
+        };
+        pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).catch(finish);
+        setTimeout(function () { if (!got) finish(); }, 10000);
+      });
+    });
+  }
+
   // --- 3–5. STUN reachability and NAT type ----------------------------------
   // Collects the public addresses a STUN server reports for us. No address is shown or sent.
   function gather(servers, ms) {
@@ -195,14 +228,14 @@ textarea { position:fixed; top:-1000px; }
 
   $("start").onclick = function () {
     $("start").disabled = true;
-    ["c-mic", "c-sig", "c-stun1", "c-stun2", "c-nat"].forEach(function (id) { set(id, null, ""); });
-    getMic().catch(function () {}).then(function () { return Promise.all([testSig(), testStun()]); })
+    ["c-mic", "c-sig", "c-stun1", "c-stun2", "c-nat", "c-turn"].forEach(function (id) { set(id, null, ""); });
+    getMic().catch(function () {}).then(function () { return Promise.all([testSig(), testStun(), testRelay()]); })
       .then(function () { $("start").disabled = false; $("start").textContent = "دوباره امتحان کن"; });
   };
 
   // --- 6–7. two-person call -------------------------------------------------
   function randomCode() { var s = ""; for (var i = 0; i < 6; i++) s += ALPHA[Math.floor(Math.random() * ALPHA.length)]; return s; }
-  var pc = null, sig = null, callTimer = null, statsTimer = null, connectedAt = 0;
+  var pc = null, sig = null, callTimer = null, statsTimer = null, connectedAt = 0, early = [], handle = null;
 
   function showLink(code) {
     var url = location.origin + location.pathname + "#" + code;
@@ -224,13 +257,14 @@ textarea { position:fixed; top:-1000px; }
       var keep = setInterval(function () { send({ type: "ping" }); }, 20000);
       sig.onclose = function () { clearInterval(keep); };
       sig.onerror = function () { set("c-peer", false, "اتصال به سرور بازی برقرار نشد"); };
-      sig.onmessage = function (ev) {
-        var m = JSON.parse(ev.data);
+      sig.onmessage = handle = function (ev) {
+        var m = ev.data ? JSON.parse(ev.data) : ev;
         if (m.error === "full") return set("c-peer", false, "این تماس پر است");
-        if (m.type === "hello" && m.peers === 2) { set("c-peer", true, ""); startPeer(send, false); }
-        if (m.type === "peer-joined") { set("c-peer", true, ""); startPeer(send, true); }
+        if ((m.type === "hello" && m.peers === 2) || m.type === "peer-joined") { if (pc) { try { pc.close(); } catch (e) {} pc = null; } }
+        if (m.type === "hello" && m.peers === 2) { set("c-peer", true, ""); getRelay(code).then(function (r) { startPeer(send, false, r); }); }
+        if (m.type === "peer-joined") { set("c-peer", true, ""); getRelay(code).then(function (r) { startPeer(send, true, r); }); }
         if (m.type === "peer-left") { set("c-peer", false, "نفر دوم رفت"); }
-        if (!pc) return;
+        if (!pc) { if (m.type === "sdp" || m.type === "ice") early.push(m); return; }
         if (m.type === "sdp") {
           pc.setRemoteDescription(m.sdp).then(function () {
             if (m.sdp.type === "offer") return pc.createAnswer().then(function (a) { return pc.setLocalDescription(a); }).then(function () { send({ type: "sdp", sdp: pc.localDescription }); });
@@ -241,11 +275,12 @@ textarea { position:fixed; top:-1000px; }
     });
   }
 
-  function startPeer(send, offerer) {
+  function startPeer(send, offerer, relay) {
     if (pc) try { pc.close(); } catch (e) {}
     clearTimeout(callTimer); clearInterval(statsTimer); connectedAt = 0;
     set("c-call", null, "در حال برقراری تماس…");
-    pc = new RTCPeerConnection({ iceServers: [{ urls: STUN_CF }, { urls: STUN_G }] });
+    // Direct if possible; through the relay when the network blocks direct calls.
+    pc = new RTCPeerConnection({ iceServers: [{ urls: STUN_CF }, { urls: STUN_G }].concat(relay || []) });
     if (stream) stream.getTracks().forEach(function (t) { pc.addTrack(t, stream); });
     else pc.addTransceiver("audio", { direction: "recvonly" });
     pc.onicecandidate = function (e) { if (e.candidate) send({ type: "ice", c: e.candidate }); };
@@ -257,10 +292,13 @@ textarea { position:fixed; top:-1000px; }
     pc.onconnectionstatechange = function () {
       var st = pc.connectionState;
       if (st === "connected" && !connectedAt) { connectedAt = Date.now(); clearTimeout(callTimer); report(); statsTimer = setInterval(report, 3000); $("hearbox").className = ""; }
-      if (st === "failed") { clearInterval(statsTimer); set("c-call", false, "تماس مستقیم برقرار نشد. برای این شبکه سرور واسط (TURN) لازم است."); }
+      if (st === "failed") { clearInterval(statsTimer); set("c-call", false, relay && relay.length ? "تماس برقرار نشد، حتی از طریق سرور واسط." : "تماس مستقیم برقرار نشد. برای این شبکه سرور واسط (TURN) لازم است."); }
       if (st === "disconnected" && connectedAt) set("c-call", false, "تماس قطع شد");
     };
-    callTimer = setTimeout(function () { if (!connectedAt) set("c-call", false, "بعد از ۲۵ ثانیه برقرار نشد. برای این شبکه سرور واسط (TURN) لازم است."); }, 25000);
+    callTimer = setTimeout(function () { if (!connectedAt) set("c-call", false, "بعد از ۲۵ ثانیه برقرار نشد." + (relay && relay.length ? " حتی از طریق سرور واسط." : " برای این شبکه سرور واسط (TURN) لازم است.")); }, 25000);
+    // Messages that arrived while the relay passwords were being fetched.
+    var queued = early; early = [];
+    queued.forEach(function (m) { handle(m); });
     if (offerer) pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).then(function () { send({ type: "sdp", sdp: pc.localDescription }); });
   }
 
@@ -317,8 +355,9 @@ textarea { position:fixed; top:-1000px; }
       "۳. کلودفلر: " + m("c-stun1"),
       "۴. گوگل: " + m("c-stun2"),
       "۵. نوع اینترنت: " + m("c-nat"),
-      "۶. نفر دوم: " + m("c-peer"),
-      "۷. تماس: " + m("c-call") + (results.kinds ? " [" + results.kinds + "]" : "") + " | بلندی صدای طرف: " + peak("lvl-them"),
+      "۶. سرور واسط: " + m("c-turn"),
+      "۷. نفر دوم: " + m("c-peer"),
+      "۸. تماس: " + m("c-call") + (results.kinds ? " [" + results.kinds + "]" : "") + " | بلندی صدای طرف: " + peak("lvl-them"),
       "شنیدن صدا: " + hear,
       "زمان: " + new Date().toISOString(),
       "مرورگر: " + navigator.userAgent
