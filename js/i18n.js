@@ -239,22 +239,8 @@ const DICT = { fa, en };
 export const T = DICT[LANG];
 
 // Flags drawn here so they look the same on every phone (Windows shows no flag emoji).
-// Persian: the Lion and Sun flag (green, white, red with the golden lion and sun).
-export const FLAG_FA = `<svg viewBox="0 0 42 24" aria-hidden="true" class="flag">
-  <rect width="42" height="8" fill="#239f40"/><rect y="8" width="42" height="8" fill="#fff"/><rect y="16" width="42" height="8" fill="#da0000"/>
-  <g fill="#e1a500" stroke="#e1a500">
-    <circle cx="23.2" cy="9.6" r="2.3" stroke="none"/>
-    <g stroke-width=".45" stroke-linecap="round">
-      <path d="M23.2 6.4v-1M25.5 7.3l.7-.7M26.4 9.6h1M25.5 11.9l.7.7M20.9 7.3l-.7-.7M20 9.6h-1"/>
-    </g>
-  </g>
-  <g fill="#b07a00" stroke="#b07a00" stroke-linejoin="round">
-    <path stroke-width=".2" d="M16.6 12.2c.2-1 .9-1.6 1.8-1.5.6.1 1 .5 1.6.5h3.4c1 0 1.7.4 1.9 1.3l.2 2.6h-.7l-.4-1.8-.6 1.8h-.7l.2-1.9h-2.6l-.5 1.9h-.7l.1-1.8-.6 1.8h-.7l.4-2.3c-.6-.1-1-.3-1.1-.6z"/>
-    <circle cx="17.6" cy="11.1" r="1.25" stroke="none"/>
-    <path fill="none" stroke-width=".45" stroke-linecap="round" d="M25.4 12.1c.9-.3 1.2-1 .9-1.9"/>
-    <path fill="none" stroke="#7a7a7a" stroke-width=".5" stroke-linecap="round" d="M16.4 12l-1.6-3.4"/>
-  </g>
-</svg>`;
+// Persian: the Lion and Sun flag.
+export const FLAG_FA = `<img src="img/flag-fa.png" alt="" aria-hidden="true" class="flag" width="26" height="15">`;
 // English: the United Kingdom flag.
 export const FLAG_EN = `<svg viewBox="0 0 60 30" aria-hidden="true" class="flag">
   <clipPath id="ukc"><path d="M30 15h30v15zv15H0zH0V0zV0h30z"/></clipPath>
