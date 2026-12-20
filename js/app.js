@@ -160,6 +160,40 @@ function setState(s) {
   }
   document.title = myTurn() ? "● نوبت شماست — گوشه" : "گوشه";
   render();
+  thinkForBot();
+}
+
+// ---------------------------------------------------------------------------
+// Hard bots think in a player's browser (the server's CPU budget is too small for them).
+// One online player does it: the first person in seat order who is online.
+// ---------------------------------------------------------------------------
+let botWorker = null, botThinkingFor = -1;
+function thinkForBot() {
+  const s = S.state, g = s && s.game;
+  if (!g || g.over || s.phase !== "playing" || you() === null) return;
+  const bot = s.players[g.controller];
+  if (!bot || !bot.bot || bot.level !== "hard") return;
+  const helper = s.players.findIndex((p, i) => !p.bot && (p.online || i === you()));
+  if (helper !== you() || botThinkingFor === g.moveNo) return;
+  botThinkingFor = g.moveNo;
+  const code = S.code, moveNo = g.moveNo, started = Date.now();
+  const send = async (move) => {
+    if (!move) return;
+    await sleep(Math.max(0, 1100 - (Date.now() - started))); // give people a moment to see the turn
+    if (S.code !== code || !game() || game().moveNo !== moveNo) return;
+    const res = await post(code, { type: "botMove", moveNo, ...move });
+    if (res.state) setState(res.state);
+  };
+  const game0 = { ...g };
+  try {
+    if (!botWorker) botWorker = new Worker(new URL("./botworker.js", import.meta.url), { type: "module" });
+    botWorker.onmessage = (e) => { if (e.data.moveNo === moveNo) send(e.data.move); };
+    botWorker.onerror = () => { botWorker = null; inlineThink(); };
+    botWorker.postMessage({ game: game0 });
+  } catch { inlineThink(); }
+  async function inlineThink() {
+    try { const { chooseSmartMove } = await import("./ai.js"); send(chooseSmartMove(game0)); } catch {}
+  }
 }
 
 const game = () => S.state && S.state.game;
@@ -233,15 +267,17 @@ function renderError() {
 const BOT = "🤖";
 const LEVEL_NAMES = { easy: "آسان", medium: "متوسط", hard: "سخت" };
 const settings = () => (S.state && S.state.settings) || { botLevel: "medium", hints: true };
-const botLabel = () => `(${LEVEL_NAMES[settings().botLevel]})`;
+const botLabel = (p) => `(${LEVEL_NAMES[(p && p.level) || settings().botLevel]})`;
 
 // Game creator's settings: bot level and the board dots. Others see them read-only.
-function settingsHTML(host) {
+function settingsHTML(host, inLobby) {
   const st = settings();
-  const seg = (key, val, label, on) => `<button class="btn${on ? " on" : ""}" data-set="${key}" data-val="${val}" ${host ? "" : "disabled"}>${label}</button>`;
+  const seg = (key, val, label, on, seat) => `<button class="btn${on ? " on" : ""}" data-set="${key}" data-val="${val}"${seat !== undefined ? ` data-seat-set="${seat}"` : ""} ${host ? "" : "disabled"}>${label}</button>`;
+  const levels = (cur, seat) => ["easy", "medium", "hard"].map((l) => seg("botLevel", l, LEVEL_NAMES[l], cur === l, seat)).join("");
+  const bots = S.state.players.map((p, i) => ({ p, i })).filter((x) => x.p.bot);
   return `<div class="settings">
-    <div class="setrow"><span>هوش ربات‌ها:</span><div class="seg">
-      ${["easy", "medium", "hard"].map((l) => seg("botLevel", l, LEVEL_NAMES[l], st.botLevel === l)).join("")}</div></div>
+    ${bots.map(({ p, i }) => `<div class="setrow"><span>هوش ${BOT} ${esc(p.name)}:</span><div class="seg">${levels(p.level, i)}</div></div>`).join("")}
+    ${inLobby && S.state.players.length < 4 ? `<div class="setrow"><span>هوش ربات‌هایی که از این به بعد اضافه می‌شوند:</span><div class="seg">${levels(st.botLevel)}</div></div>` : ""}
     <div class="setrow"><span>نقطه‌های راهنما روی صفحه:</span><div class="seg">
       ${seg("hints", "1", "روشن", st.hints)}${seg("hints", "0", "خاموش", !st.hints)}</div></div>
     ${host ? "" : `<p class="muted">فقط سازندهٔ بازی می‌تواند این‌ها را تغییر دهد.</p>`}
@@ -250,14 +286,18 @@ function settingsHTML(host) {
 function wireSettings(root) {
   root.querySelectorAll("[data-set]").forEach((b) => (b.onclick = async () => {
     const key = b.dataset.set, val = key === "hints" ? b.dataset.val === "1" : b.dataset.val;
-    root.querySelectorAll(`[data-set="${key}"]`).forEach((x) => x.classList.toggle("on", x === b));
-    const res = await post(S.code, { type: "settings", [key]: val });
+    const seat = b.dataset.seatSet;
+    const group = `[data-set="${key}"]` + (seat !== undefined ? `[data-seat-set="${seat}"]` : ":not([data-seat-set])");
+    root.querySelectorAll(group).forEach((x) => x.classList.toggle("on", x === b));
+    const body = { type: "settings", [key]: val };
+    if (seat !== undefined) body.seat = +seat;
+    const res = await post(S.code, body);
     if (res.error) alert(errText(res.error)); else setState(res.state);
   }));
 }
 function playersList(s, canRemoveBots) {
   return `<ul class="players">${s.players.map((p, i) => `<li>${p.bot ? `<span aria-hidden="true">${BOT}</span>` : `<span class="dot ${p.online ? "online" : "offline"}"></span>`}
-    <b>${esc(p.name)}</b>${p.bot ? `<span class="muted">${botLabel()}</span>` : ""}${i === 0 ? `<span class="muted">(سازنده)</span>` : ""}${i === s.you ? `<span class="muted">(شما)</span>` : ""}
+    <b>${esc(p.name)}</b>${p.bot ? `<span class="muted">${botLabel(p)}</span>` : ""}${i === 0 ? `<span class="muted">(سازنده)</span>` : ""}${i === s.you ? `<span class="muted">(شما)</span>` : ""}
     ${p.bot && canRemoveBots ? `<button class="btn small" style="margin:0 auto 0 0" data-rmbot="${i}">حذف</button>` : ""}</li>`).join("")}</ul>`;
 }
 
@@ -363,7 +403,7 @@ function renderLobby() {
     </div>
     <div class="card"><h3>بازیکن‌ها (${fa(n)} از ۴)</h3>${playersList(s, host)}
       ${host && n < 4 ? `<button class="btn" id="addBot" style="margin-top:10px">${BOT} افزودن ربات</button>` : ""}</div>
-    <div class="card"><h3>تنظیمات</h3>${settingsHTML(host)}</div>
+    <div class="card"><h3>تنظیمات</h3>${settingsHTML(host, true)}</div>
     ${host
       ? (n < 4
           ? `<button class="btn primary big" id="startFill">شروع بازی (${fa(4 - n)} جای خالی با ربات)</button>
@@ -464,7 +504,7 @@ function renderGame() {
     }));
     $("#rulesBtn").onclick = showRules;
     $("#shareBtn").onclick = showShare;
-    $("#setBtn").onclick = () => { const m = openModal(`<h2>تنظیمات</h2>${settingsHTML(you() === 0)}`); wireSettings(m); };
+    $("#setBtn").onclick = () => { const m = openModal(`<h2>تنظیمات</h2>${settingsHTML(you() === 0, false)}`); wireSettings(m); };
   }
   const g = game();
   if (!S.trayColor || !myColors().includes(S.trayColor)) S.trayColor = myColors()[0] ?? null;
@@ -499,7 +539,7 @@ function renderTurn() {
   el.innerHTML = myTurn()
     ? `<span class="sw" style="background:var(--c${color})"></span><div>نوبت شماست!<small>${colorTxt}</small></div>`
     : ctrlP.bot
-      ? `<span class="sw" style="background:var(--c${color})"></span><div>نوبت ${BOT} ${esc(seatName(ctrl))} ${botLabel()}<small>${colorTxt} — در حال فکر کردن…</small></div>`
+      ? `<span class="sw" style="background:var(--c${color})"></span><div>نوبت ${BOT} ${esc(seatName(ctrl))} ${botLabel(ctrlP)}<small>${colorTxt} — در حال فکر کردن…</small></div>`
       : `<span class="sw" style="background:var(--c${color})"></span><div>نوبت ${esc(seatName(ctrl))}<small>${colorTxt}${online ? "" : " — الان آنلاین نیست؛ بازی منتظرش می‌ماند"}</small></div>`;
 }
 
@@ -510,7 +550,7 @@ function renderScores() {
     const active = !g.over && g.controller === i;
     return `<div class="chip${active ? " active" : ""}">
       <span class="cols">${cols.map((c) => `<span class="dot" style="background:var(--c${c})"></span>`).join("")}</span>
-      <span class="nm">${p.bot ? BOT + " " : ""}${esc(p.name)}${i === s.you ? " (شما)" : ""}</span>
+      <span class="nm">${p.bot ? BOT + " " : ""}${esc(p.name)}${p.bot ? " " + botLabel(p) : ""}${i === s.you ? " (شما)" : ""}</span>
       <span class="sc">${num(g.scores[i])}</span>
       ${p.bot ? "" : `<span class="dot ${p.online ? "online" : "offline"}" style="width:8px;height:8px"></span>`}
     </div>`;
@@ -663,7 +703,7 @@ function renderOver() {
   el.innerHTML = `<div class="card over"><h2>نتیجهٔ بازی</h2><ol class="rank">${order.map((o, k) => `<li>
       <span>${medals[place[k]] || fa(place[k] + 1)}</span>
       <span class="cols">${R.colorsOfSeat(g.playerCount, o.i).map((c) => `<span class="dot" style="background:var(--c${c});border-radius:3px"></span>`).join("")}</span>
-      <b>${o.p.bot ? BOT + " " : ""}${esc(o.p.name)}</b><span>${num(o.sc)}</span></li>`).join("")}</ol>
+      <b>${o.p.bot ? BOT + " " : ""}${esc(o.p.name)}${o.p.bot ? " " + botLabel(o.p) : ""}</b><span>${num(o.sc)}</span></li>`).join("")}</ol>
     ${s.you === 0 ? `<button class="btn primary big" id="again">یک دست دیگر!</button>` : `<p class="muted">برای دست بعدی، ${esc(s.players[0].name)} باید «یک دست دیگر» را بزند.</p>`}
   </div>`;
   const again = $("#again");

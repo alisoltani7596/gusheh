@@ -266,11 +266,10 @@ export function legalMoves(g) {
 
 export const BOT_LEVELS = ["easy", "medium", "hard"];
 
-// Bot strength levels:
+// Bot levels here: "easy" and "medium". "hard" lives in ai.js (too heavy for the server);
+// asked for "hard", this falls back to medium, which is what the server does when no browser helps.
 //  easy   – mostly random legal moves, with a mild taste for bigger pieces
-//  medium – greedy: big pieces, keep its own corners open, a fair amount of randomness
-//  hard   – also counts how many corners it takes away from the others, plays awkward
-//           pieces early, and barely randomizes
+//  medium – greedy: big pieces, keep its own corners open, take corners the others need
 export function chooseBotMove(g, level = "medium", rand = Math.random) {
   if (typeof level === "function") { rand = level; level = "medium"; } // old call style
   const color = g.turn;
@@ -286,14 +285,10 @@ export function chooseBotMove(g, level = "medium", rand = Math.random) {
     return moves[Math.floor(rand() * moves.length)];
   }
 
-  const hard = level === "hard";
-  const others = [0, 1, 2, 3].filter((c) => c !== color && !g.done[c]);
   const otherAnchors = new Set();
-  const otherCount = {};
-  for (const c of others) {
-    const a = anchors(g.board, c, isFirst(g, c));
-    otherCount[c] = a.length;
-    for (const [r, cc] of a) otherAnchors.add(idx(r, cc));
+  for (let c = 0; c < COLORS; c++) {
+    if (c === color || g.done[c]) continue;
+    for (const [r, cc] of anchors(g.board, c, isFirst(g, c))) otherAnchors.add(idx(r, cc));
   }
   const placed = PIECES.length - g.remaining[color].length;
   const mid = (SIZE - 1) / 2;
@@ -302,24 +297,13 @@ export function chooseBotMove(g, level = "medium", rand = Math.random) {
     const cells = placementCells(mv.piece, mv.orient, mv.row, mv.col);
     const b = g.board.split("");
     for (const [r, c] of cells) b[idx(r, c)] = String(color);
-    const after = b.join("");
-    const size = PIECE_SIZES[mv.piece];
-    let score = size * (hard ? 5 : 4);
-    score += anchors(after, color, false).length * (hard ? 1.5 : 1);
-    let blocked = 0;
-    for (const [r, c] of cells) if (otherAnchors.has(idx(r, c))) blocked++;
-    score += blocked * (hard ? 2.5 : 1.5);
-    if (hard) {
-      // Corners the other colors lose because of this move (covered or now unusable).
-      for (const c of others) score += (otherCount[c] - anchors(after, c, isFirst(g, c)).length) * 0.8;
-      // Pieces with many orientations are flexible: play the stiff ones while there is room.
-      score += (8 - ORIENTS[mv.piece].length) * 0.15 * (placed < 10 ? 1 : 0);
-    }
+    let score = PIECE_SIZES[mv.piece] * 4 + anchors(b.join(""), color, false).length;
+    for (const [r, c] of cells) if (otherAnchors.has(idx(r, c))) score += 1.5;
     if (placed < 5) {
       const cr = cells.reduce((s, x) => s + x[0], 0) / cells.length, cc = cells.reduce((s, x) => s + x[1], 0) / cells.length;
       score -= (Math.abs(cr - mid) + Math.abs(cc - mid)) * 0.6;
     }
-    score += rand() * (hard ? 0.3 : 3);
+    score += rand() * 1.5;
     if (score > bestScore) { bestScore = score; best = mv; }
   }
   return best;
