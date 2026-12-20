@@ -763,9 +763,9 @@ function fitBoard() {
   if (!board || !gameEl) return;
   if (!PHONE_UPRIGHT.matches || gameEl.classList.contains("ended")) { board.style.width = ""; return; }
   const h = (sel) => { const e = gameEl.querySelector(sel); return e ? e.offsetHeight : 0; };
-  const gap = 6, pad = 12, trayMin = 76;
+  const gap = 6, pad = 12, trayMin = innerWidth >= 600 ? 146 : 76; // tablets: keep two rows of pieces
   const other = h(".top") + h("#msg") + h("#controls") + h("#nudge") + trayMin + gap * 5 + pad;
-  const size = Math.max(220, Math.min(innerWidth - 16, 560, innerHeight - other));
+  const size = Math.max(220, Math.min(innerWidth - 16, 880, innerHeight - other));
   board.style.width = size + "px";
 }
 addEventListener("resize", () => fitBoard());

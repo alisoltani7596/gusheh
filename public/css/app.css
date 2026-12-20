@@ -110,11 +110,13 @@ input[type=text]:focus { outline: none; border-color: var(--accent); }
 
 /* Wide screens: board on one side, panel on the other */
 @media (min-width: 900px) {
-  .game { grid-template-columns: minmax(0, 1fr) 380px; grid-template-areas: "top top" "board side"; align-items: start; }
+  /* Board as tall as the screen on one side; turn, scores, pieces and buttons in a column beside it. */
+  .game { max-width: 1500px; grid-template-columns: auto minmax(340px, 440px); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "board top" "board side"; align-items: start; justify-content: center; gap: 8px 14px; height: 100vh; height: 100dvh; overflow: hidden; }
   .game > .top { grid-area: top; }
   .game > .boardwrap { grid-area: board; }
-  .game > .side { grid-area: side; }
-  .board { width: min(calc(100vh - 150px), 100%); }
+  .game > .side { grid-area: side; max-height: 100%; overflow-y: auto; padding-bottom: 8px; }
+  .board { width: min(calc(100vh - 26px), calc(100vw - 390px)); width: min(calc(100dvh - 26px), calc(100vw - 390px)); min-width: 480px; }
+  .game.ended .board { width: min(calc(100vh - 16px), calc(100vw - 480px), 760px); }
 }
 .top, .side { display: grid; gap: 8px; }
 
@@ -175,7 +177,7 @@ input[type=text]:focus { outline: none; border-color: var(--accent); }
   .game.ended { height: auto; overflow: visible; }
   .top { gap: 6px; }
   .boardwrap { flex: none; }
-  .board { width: min(calc(100vw - 16px), 560px, calc(100vh - 400px)); width: min(calc(100vw - 16px), 560px, calc(100dvh - 400px)); min-width: 220px; }
+  .board { width: min(calc(100vw - 16px), 880px, calc(100vh - 400px)); width: min(calc(100vw - 16px), 880px, calc(100dvh - 400px)); min-width: 220px; }
   .controls.off, .nudge.off { display: grid; visibility: hidden; }
   .msg { min-height: 46px; font-size: 14.5px; }
   .side { display: flex; flex-direction: column; flex: 1; min-height: 0; }
