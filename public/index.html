@@ -59,6 +59,9 @@ textarea { position:fixed; top:-1000px; }
   var results = {};
   var vpn = "نامشخص";
   var TIMEOUT = 12000;
+  // When served from GitHub Pages, talk to the Cloudflare backend directly.
+  var API = /github\.io$/.test(location.hostname) ? "https://gusheh.alisoltani75.workers.dev" : "";
+  var apiHost = API ? API.replace(/^https?:\/\//, "") : location.host;
 
   function set(id, ok, detail) {
     var el = document.getElementById(id);
@@ -81,7 +84,7 @@ textarea { position:fixed; top:-1000px; }
       function finish(ok, d) { if (done) return; done = true; try { ws && ws.close(); } catch (e) {} set("c-ws", ok, d); resolve(); }
       var timer = setTimeout(function () { finish(false, "بعد از " + fa(TIMEOUT / 1000) + " ثانیه جوابی نیامد"); }, TIMEOUT);
       try {
-        ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/ws");
+        ws = new WebSocket((API || location.protocol === "https:" ? "wss://" : "ws://") + apiHost + "/api/ws");
       } catch (e) { clearTimeout(timer); return finish(false, "ساخته نشد"); }
       ws.onopen = function () { ws.send(JSON.stringify({ type: "ping", id: 1 })); };
       ws.onmessage = function (ev) {
@@ -97,7 +100,7 @@ textarea { position:fixed; top:-1000px; }
     var start = Date.now();
     var ctrl = window.AbortController ? new AbortController() : null;
     var timer = setTimeout(function () { ctrl && ctrl.abort(); }, TIMEOUT);
-    return fetch("/api/poll?t=" + start, { cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
+    return fetch(API + "/api/poll?t=" + start, { cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
       .then(function (r) { return r.json(); })
       .then(function (j) {
         clearTimeout(timer);
@@ -117,7 +120,7 @@ textarea { position:fixed; top:-1000px; }
     var m = function (id) { var r = results[id]; return !r ? "…" : (r.ok ? "✓" : "✗") + (r.detail ? " (" + r.detail + ")" : ""); };
     return [
       "نتیجه آزمایش گوشه",
-      "آدرس: " + location.host,
+      "آدرس: " + location.host + (API ? " → " + apiHost : ""),
       "فیلترشکن: " + vpn,
       "۱. صفحه: " + m("c-page"),
       "۲. وب‌سوکت: " + m("c-ws"),

@@ -19,7 +19,7 @@ export class Pinger extends DurableObject {
       await this.ctx.storage.put("polls", n);
       return Response.json(
         { pong: true, polls: n, colo: request.cf?.colo || null, t: Date.now() },
-        { headers: { "Cache-Control": "no-store" } }
+        { headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } }
       );
     }
 
