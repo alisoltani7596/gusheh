@@ -442,7 +442,10 @@ function renderGame() {
   if (!$("#board")) {
     app.innerHTML = `<div class="game">
       <div class="top">
-        <div id="turn" class="turn"></div>
+        <div class="turnrow">
+          <div id="turn" class="turn"></div>
+          <button class="btn menu" id="menuBtn" aria-label="منو">☰</button>
+        </div>
         <div id="scores" class="scores"></div>
       </div>
       <div class="boardwrap"><div id="board" class="board" dir="ltr" role="grid" aria-label="صفحهٔ بازی"></div></div>
@@ -461,8 +464,10 @@ function renderGame() {
           <button class="btn" data-d="1,0" aria-label="پایین">↓</button>
           <button class="btn" data-d="0,1" aria-label="راست">→</button>
         </div>
-        <div id="tabs" class="tabs"></div>
-        <div id="tray" class="tray"></div>
+        <div class="trayrow">
+          <div id="tabs" class="tabs"></div>
+          <div id="tray" class="tray"></div>
+        </div>
         <div class="net" id="net"></div>
         <div class="footer">
           <button class="btn small" id="rulesBtn">قوانین</button>
@@ -504,13 +509,30 @@ function renderGame() {
     }));
     $("#rulesBtn").onclick = showRules;
     $("#shareBtn").onclick = showShare;
-    $("#setBtn").onclick = () => { const m = openModal(`<h2>تنظیمات</h2>${settingsHTML(you() === 0, false)}`); wireSettings(m); };
+    $("#setBtn").onclick = showSettings;
+    // On phones the footer is folded into this menu, to keep the whole game on one screen.
+    $("#menuBtn").onclick = () => {
+      const m = openModal(`<h2>منو</h2><div class="net" id="menuNet"></div>
+        <button class="btn" id="mRules">قوانین بازی</button>
+        <button class="btn" id="mShare">دعوت / لینک بازی</button>
+        <button class="btn" id="mSet">تنظیمات</button>
+        <a class="btn" href="#" id="mHome">صفحهٔ اول</a>`);
+      m.querySelector("#menuNet").innerHTML = $("#net").innerHTML;
+      m.querySelector("#mRules").onclick = showRules;
+      m.querySelector("#mShare").onclick = showShare;
+      m.querySelector("#mSet").onclick = showSettings;
+      m.querySelector("#mHome").onclick = closeModal;
+    };
   }
+  app.querySelector(".game").classList.toggle("ended", !!game().over);
   const g = game();
   if (!S.trayColor || !myColors().includes(S.trayColor)) S.trayColor = myColors()[0] ?? null;
   if (myTurn()) S.trayColor = g.turn;
   renderTurn(); renderScores(); renderBoard(); renderMsg(); renderControls(); renderTray(); renderNet(); renderOver();
+  fitBoard();
 }
+
+function showSettings() { const m = openModal(`<h2>تنظیمات</h2>${settingsHTML(you() === 0, false)}`); wireSettings(m); }
 
 function curColor() { return game().turn; }
 function previewCells() { return S.sel && S.pos ? R.placementCells(S.sel.piece, S.sel.orient, S.pos.row, S.pos.col) : null; }
@@ -545,12 +567,13 @@ function renderTurn() {
 
 function renderScores() {
   const g = game(), s = S.state;
+  $("#scores").style.setProperty("--np", s.players.length);
   $("#scores").innerHTML = s.players.map((p, i) => {
     const cols = R.colorsOfSeat(g.playerCount, i);
     const active = !g.over && g.controller === i;
     return `<div class="chip${active ? " active" : ""}">
       <span class="cols">${cols.map((c) => `<span class="dot" style="background:var(--c${c})"></span>`).join("")}</span>
-      <span class="nm">${p.bot ? BOT + " " : ""}${esc(p.name)}${p.bot ? " " + botLabel(p) : ""}${i === s.you ? " (شما)" : ""}</span>
+      <span class="nm">${p.bot ? `<span class="botmark">${BOT} </span>` : ""}${esc(p.name)}<span class="extra">${p.bot ? " " + botLabel(p) : ""}${i === s.you ? " (شما)" : ""}</span></span>
       <span class="sc">${num(g.scores[i])}</span>
       ${p.bot ? "" : `<span class="dot ${p.online ? "online" : "offline"}" style="width:8px;height:8px"></span>`}
     </div>`;
@@ -606,7 +629,7 @@ function renderMsg() {
   else if (!myTurn() && S.state.players[g.controller] && S.state.players[g.controller].bot) text = "ربات دارد حرکتش را می‌زند…";
   else if (!myTurn()) text = `منتظر نوبت ${esc(seatName(g.controller))} بمانید. هر وقت نوبت شما شد، اینجا خبر می‌دهیم.`;
   else if (S.sending) text = "در حال فرستادن حرکت…";
-  else if (!S.sel) text = "۱. یک قطعه از پایین انتخاب کنید.";
+  else if (!S.sel) text = "۱. یک قطعه انتخاب کنید.";
   else if (!S.pos) {
     if (!settings().hints) text = "۲. روی صفحه، جایی که می‌خواهید قطعه برود بزنید.";
     else text = computeHighlights().size
@@ -623,13 +646,30 @@ function renderMsg() {
 
 function renderControls() {
   const mine = myTurn() && !S.sending;
-  $("#controls").style.display = myTurn() ? "" : "none";
+  // Hidden rather than removed, so the upright phone layout keeps their space and nothing jumps.
+  $("#controls").classList.toggle("off", !myTurn());
   $("#rot").disabled = !mine || !S.sel;
   $("#flip").disabled = !mine || !S.sel;
   $("#cancel").disabled = !mine || !S.sel;
   $("#ok").disabled = !mine || !S.pos || previewError() !== null;
-  $("#nudge").style.display = mine && S.pos ? "" : "none";
+  $("#nudge").classList.toggle("off", !(mine && S.pos));
 }
+
+// Upright phones: the board gets whatever height is left after everything else,
+// keeping at least 76px for one row of pieces.
+const PHONE_UPRIGHT = matchMedia("(max-width: 899px) and (orientation: portrait)");
+function fitBoard() {
+  const board = $("#board"), gameEl = app.querySelector(".game");
+  if (!board || !gameEl) return;
+  if (!PHONE_UPRIGHT.matches || gameEl.classList.contains("ended")) { board.style.width = ""; return; }
+  const h = (sel) => { const e = gameEl.querySelector(sel); return e ? e.offsetHeight : 0; };
+  const gap = 6, pad = 12, trayMin = 76;
+  const other = h(".top") + h("#msg") + h("#controls") + h("#nudge") + trayMin + gap * 5 + pad;
+  const size = Math.max(220, Math.min(innerWidth - 16, 560, innerHeight - other));
+  board.style.width = size + "px";
+}
+addEventListener("resize", () => fitBoard());
+PHONE_UPRIGHT.addEventListener?.("change", () => fitBoard());
 
 function pieceSVG(piece, orient, color) {
   const cells = R.transformCells(R.PIECES[piece], orient);
@@ -664,7 +704,7 @@ function renderTray() {
   const tabColors = [...mine];
   if (myTurn() && !tabColors.includes(g.turn)) tabColors.push(g.turn);
   tabs.innerHTML = tabColors.length > 1 ? tabColors.map((c) =>
-    `<button class="btn${c === S.trayColor ? " on" : ""}" data-c="${c}" style="background:var(--c${c}s)">قطعه‌های ${COLOR_NAMES[c]}</button>`).join("") : "";
+    `<button class="btn${c === S.trayColor ? " on" : ""}" data-c="${c}" style="background:var(--c${c}s)"><span class="tl">قطعه‌های </span>${COLOR_NAMES[c]}</button>`).join("") : "";
   tabs.querySelectorAll("[data-c]").forEach((b) => (b.onclick = () => {
     if (myTurn()) return; // on your turn the tray follows the color that moves
     S.trayColor = +b.dataset.c; renderTray();
@@ -691,6 +731,8 @@ function renderNet() {
   const m = conn.mode;
   const [cls, txt] = m === "live" ? ["online", "متصل"] : m === "poll" ? ["online", "متصل (حالت کم‌سرعت)"] : m === "offline" ? ["offline", "اتصال قطع است؛ دوباره وصل می‌شویم…"] : ["offline", "در حال اتصال…"];
   el.innerHTML = `<span><span class="dot ${cls}"></span> ${txt}</span><span>کد بازی: <bdi class="num">${esc(S.code)}</bdi></span>`;
+  const mb = $("#menuBtn");
+  if (mb) mb.classList.toggle("offline", cls === "offline");
 }
 
 function renderOver() {
