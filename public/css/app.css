@@ -309,3 +309,4 @@ html[lang="en"] body { font-family: system-ui, -apple-system, "Segoe UI", Roboto
 .nudge { position: absolute; pointer-events: auto; display: grid; place-items: center; padding: 0; margin: 0; border: 2px solid #fff; border-radius: 50%; background: rgba(46, 38, 32, .82); color: #fff; line-height: 1; box-shadow: 0 1px 4px rgba(0,0,0,.3); cursor: pointer; font-family: system-ui, sans-serif; }
 .nudge:active { transform: scale(.9); }
 .board { position: relative; }
+.nudge svg { position: absolute; inset: 0; margin: auto; display: block; }
