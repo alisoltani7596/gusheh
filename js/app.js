@@ -523,7 +523,7 @@ function renderGame() {
     const arrows = document.createElement("div");
     arrows.className = "nudges"; arrows.hidden = true;
     arrows.innerHTML = [["up", -1, 0, 0], ["down", 1, 0, 180], ["left", 0, -1, 270], ["right", 0, 1, 90]]
-      .map(([k, dr, dc, deg]) => `<button class="nudge ${k}" data-dr="${dr}" data-dc="${dc}" aria-label="${T.move[k]}"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" style="transform:rotate(${deg}deg)" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg></button>`).join("");
+      .map(([k, dr, dc, deg]) => `<button class="nudge ${k}" data-dr="${dr}" data-dc="${dc}" aria-label="${T.move[k]}"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" style="transform:rotate(${deg}deg)" aria-hidden="true"><path d="M5 15.5L12 8.5L19 15.5"/></svg></button>`).join("");
     board.appendChild(arrows);
     arrows.addEventListener("click", (e) => {
       e.stopPropagation();
