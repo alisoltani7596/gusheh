@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { newGame, applyMove, controllerSeat, chooseBotMove, legalMoves, colorScore, seatScores, BOT_LEVELS } from "../public/js/rules.js";
+import { newGame, applyMove, controllerSeat, chooseBotMove, legalMoves, colorScore, seatScores } from "../public/js/rules.js";
+import { chooseSmartMove } from "../public/js/ai.js";
+const LEVELS = ["easy", "medium", "hard"];
 
 function rng(seed) { return () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff); }
 
@@ -9,7 +11,7 @@ describe("bot", () => {
       const g = newGame(players), rand = rng(players);
       let n = 0;
       while (!g.over) {
-        const mv = chooseBotMove(g, BOT_LEVELS[n % 3], rand);
+        const mv = chooseBotMove(g, LEVELS[n % 3], rand);
         expect(mv).not.toBeNull();
         expect(applyMove(g, controllerSeat(g), mv).ok).toBe(true);
         expect(++n).toBeLessThan(85);
@@ -41,19 +43,34 @@ describe("bot", () => {
     expect(wins).toBeGreaterThanOrEqual(4);
   }, 60000);
 
-  it("levels are ordered: hard beats medium beats easy over several games", () => {
-    // Colors 0+2 play one level, 1+3 another; count which side scores more.
-    function match(a, b, games) {
-      let wa = 0;
-      for (let s = 1; s <= games; s++) {
-        const g = newGame(4), rand = rng(s * 97 + a.length);
-        while (!g.over) applyMove(g, controllerSeat(g), chooseBotMove(g, g.turn % 2 ? b : a, rand));
-        const sa = colorScore(g, 0) + colorScore(g, 2), sb = colorScore(g, 1) + colorScore(g, 3);
-        if (sa > sb) wa++;
+  it("levels are ordered: hard beats medium, medium beats easy", () => {
+    // One color plays the stronger level against three of the weaker one, rotating seats.
+    const play = (g, lvl, rand) => (lvl === "hard" ? chooseSmartMove(g, rand) : chooseBotMove(g, lvl, rand));
+    function wins(strong, weak, games) {
+      let w = 0;
+      for (let s = 0; s < games; s++) {
+        const g = newGame(4), me = s % 4, rand = rng(s * 131 + 7);
+        while (!g.over) {
+          const mv = play(g, g.turn === me ? strong : weak, rand);
+          expect(applyMove(g, controllerSeat(g), mv).ok).toBe(true);
+        }
+        const sc = [0, 1, 2, 3].map((c) => colorScore(g, c));
+        if (sc[me] > Math.max(...sc.filter((_, c) => c !== me))) w++;
       }
-      return wa;
+      return w;
     }
-    expect(match("medium", "easy", 6)).toBeGreaterThanOrEqual(5);
-    expect(match("hard", "medium", 6)).toBeGreaterThanOrEqual(4);
-  }, 120000);
+    // Winning a 4-way game by chance is 1 in 4; these demand clearly better.
+    expect(wins("medium", "easy", 8)).toBeGreaterThanOrEqual(7);
+    expect(wins("hard", "medium", 12)).toBeGreaterThanOrEqual(6); // chance would be 3
+  }, 300000);
+
+  it("hard bot handles 2- and 3-player games and returns null with no move", () => {
+    for (const players of [2, 3]) {
+      const g = newGame(players), rand = rng(players);
+      while (!g.over) expect(applyMove(g, controllerSeat(g), chooseSmartMove(g, rand)).ok).toBe(true);
+    }
+    const g = newGame(4);
+    g.remaining[0] = [];
+    expect(chooseSmartMove(g)).toBeNull();
+  }, 60000);
 });

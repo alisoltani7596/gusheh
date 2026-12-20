@@ -8,6 +8,7 @@ const CODE_RE = /^[A-HJKMNP-Z2-9]{6}$/;
 const ROOM_TTL_MS = 120 * 24 * 3600 * 1000; // rooms vanish after 4 months without activity
 const ONLINE_MS = 25000;
 const BOT_DELAY_MS = 1300; // pause before a bot moves, so people can follow along
+const HARD_WAIT_MS = 8000; // hard bots think in a player's browser; after this the server plays instead
 const BOT_NAMES = ["ربات ۱", "ربات ۲", "ربات ۳"];
 
 const json = (data, status = 200) =>
@@ -38,21 +39,34 @@ export class Room extends DurableObject {
     this.room.updated = Date.now();
     await this.ctx.storage.put("room", this.room);
     // One alarm does both jobs: the next bot move, or deleting the room after long inactivity.
-    await this.ctx.storage.setAlarm(Date.now() + (this.botToMove() ? BOT_DELAY_MS : ROOM_TTL_MS));
+    await this.ctx.storage.setAlarm(Date.now() + this.alarmDelay());
     this.broadcast();
   }
+
+  alarmDelay() {
+    const bot = this.botToMove();
+    if (!bot) return ROOM_TTL_MS;
+    // A hard bot's move comes from a player's browser when someone is online.
+    const someoneOnline = this.room.players.some((p, i) => !p.bot && this.isOnline(i));
+    return this.botLevel(bot) === "hard" && someoneOnline ? HARD_WAIT_MS : BOT_DELAY_MS;
+  }
+
+  botLevel(p) { return p.level || this.room.botLevel || "medium"; }
 
   botToMove() {
     const r = this.room;
     if (!r || r.phase !== "playing" || !r.game || r.game.over) return false;
     const p = r.players[controllerSeat(r.game)];
-    return !!(p && p.bot);
+    return p && p.bot ? p : null;
   }
 
   async alarm() {
     if (this.botToMove()) {
       const g = this.room.game;
-      const mv = chooseBotMove(g, this.room.botLevel || "medium");
+      const bot = this.room.players[controllerSeat(g)];
+      // The server only runs the light bots; "hard" falls back to medium here.
+      const level = this.botLevel(bot) === "easy" ? "easy" : "medium";
+      const mv = chooseBotMove(g, level);
       if (mv) applyMove(g, controllerSeat(g), mv);
       if (g.over) this.room.phase = "over";
       await this.save();
@@ -86,7 +100,7 @@ export class Room extends DurableObject {
       version: r.version,
       phase: r.phase,
       you: seat,
-      players: r.players.map((p, i) => ({ name: p.name, bot: !!p.bot, online: this.isOnline(i) })),
+      players: r.players.map((p, i) => ({ name: p.name, bot: !!p.bot, level: p.bot ? p.level || r.botLevel || "medium" : undefined, online: this.isOnline(i) })),
       game: g && {
         playerCount: g.playerCount,
         board: g.board,
@@ -220,7 +234,14 @@ export class Room extends DurableObject {
         if (seat !== 0) return { error: "host-only" };
         if (body.botLevel !== undefined) {
           if (!BOT_LEVELS.includes(body.botLevel)) return { error: "bad-setting" };
-          r.botLevel = body.botLevel;
+          if (body.seat !== undefined) {
+            // One bot's level
+            const p = r.players[body.seat];
+            if (!p || !p.bot) return { error: "bad-seat" };
+            p.level = body.botLevel;
+          } else {
+            r.botLevel = body.botLevel; // level for bots added from now on
+          }
         }
         if (body.hints !== undefined) r.hints = !!body.hints;
         await this.save();
@@ -274,6 +295,19 @@ export class Room extends DurableObject {
         return { ok: true };
       }
 
+      // A player's browser sends the move it worked out for a (hard) bot. Checked like any move.
+      case "botMove": {
+        if (seat === null) return { error: "not-player" };
+        if (r.phase !== "playing" || !this.botToMove()) return { error: "stale" };
+        const g = r.game;
+        if (body.moveNo !== g.moveNo) return { error: "stale" };
+        const res = applyMove(g, controllerSeat(g), body);
+        if (res.error) return res;
+        if (g.over) r.phase = "over";
+        await this.save();
+        return { ok: true };
+      }
+
       case "rematch": {
         if (seat !== 0) return { error: "host-only" };
         if (r.phase !== "over") return { error: "not-over" };
@@ -292,7 +326,7 @@ export class Room extends DurableObject {
   addBot() {
     const used = new Set(this.room.players.filter((p) => p.bot).map((p) => p.name));
     const name = BOT_NAMES.find((n) => !used.has(n)) || "ربات";
-    this.room.players.push({ name, bot: true, tokens: [] });
+    this.room.players.push({ name, bot: true, level: this.room.botLevel || "medium", tokens: [] });
   }
 
   async webSocketMessage(ws, message) {
