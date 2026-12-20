@@ -1,5 +1,5 @@
 import * as R from "./rules.js";
-import { T, LANG, digits, langSwitchHTML, wireLangSwitch } from "./i18n.js?v=15";
+import { T, LANG, digits, langSwitchHTML, wireLangSwitch } from "./i18n.js?v=16";
 import { voice, joinVoice, leaveVoice, setMic } from "./voice.js?v=13";
 
 // ---------------------------------------------------------------------------
@@ -15,6 +15,8 @@ const store = {
 };
 
 const ROT_ICON = `<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3v5h-5"/></svg>`;
+const mag = (minus) => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/><path d="M7.5 10.5h6"/>${minus ? "" : `<path d="M10.5 7.5v6"/>`}</svg>`;
+const ZOOM_IN_ICON = mag(false), ZOOM_OUT_ICON = mag(true);
 const COLOR_NAMES = T.colors;
 const ERRORS = T.err;
 const errText = (e) => ERRORS[e] || T.errGeneric;
@@ -490,7 +492,7 @@ function renderGame() {
       </div>
       <div class="boardwrap"><div class="bscroll" id="bscroll" dir="ltr"><div id="board" class="board" dir="ltr" role="grid" aria-label="${T.board}"></div></div></div>
       <div class="side">
-        <div class="msgrow"><button class="btn zoombtn" id="zoomBtn" aria-label="${T.zoomIn}" hidden>＋</button><div id="msg" class="msg"></div><button class="btn confirm" id="ok">${T.confirm}</button></div>
+        <div class="msgrow"><button class="btn zoombtn" id="zoomBtn" aria-label="${T.zoomIn}" hidden>${ZOOM_IN_ICON}</button><div id="msg" class="msg"></div><div class="pvbar" id="pvbar" hidden><button class="btn pvt rot" data-t="rot" aria-label="${T.rotate}">${ROT_ICON}</button><button class="btn pvt flip" data-t="flip" aria-label="${T.flip}">⇋</button><button class="btn pvt rm" data-t="rm" aria-label="${T.remove}">✕</button></div><button class="btn confirm" id="ok">${T.confirm}</button></div>
         <div id="over"></div>
         <div class="trayrow">
           <div id="tabs" class="tabs"></div>
@@ -517,25 +519,7 @@ function renderGame() {
       boardCls.push("cell");
     }
     board.appendChild(frag);
-    // Buttons drawn at the four corners of the piece being placed.
-    const tools = document.createElement("div");
-    tools.className = "pvtools"; tools.hidden = true;
-    tools.innerHTML = `<button class="pvt rot" data-t="rot" aria-label="${T.rotate}">${ROT_ICON}</button>
-      <button class="pvt flip" data-t="flip" aria-label="${T.flip}">⇋</button>
-      <button class="pvt rm" data-t="rm" aria-label="${T.remove}">✕</button>
-      <button class="pvt put" data-t="put" aria-label="${T.confirm}">✓</button>`;
-    board.appendChild(tools);
-    tools.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const t = e.target.closest("[data-t]"); if (!t) return;
-      const k = t.dataset.t;
-      if (k === "rot") turnPiece(R.rotateT);
-      else if (k === "flip") turnPiece(R.flipT);
-      else if (k === "rm") { S.pos = null; S.anchor = null; S.options = []; S.optIdx = 0; S.note = null; renderGame(); }
-      else if (k === "put") confirmMove();
-    });
     board.addEventListener("click", (e) => {
-      if (e.target.closest(".pvtools")) return;
       const rect = board.getBoundingClientRect();
       const inner = rect.width - 10; // 5px border each side
       const c = Math.floor(((e.clientX - rect.left - 5) / inner) * R.SIZE);
@@ -543,6 +527,13 @@ function renderGame() {
       if (R.inBounds(r, c)) tapCell(r, c);
     });
     $("#ok").onclick = confirmMove;
+    $("#pvbar").onclick = (e) => {
+      const t = e.target.closest("[data-t]"); if (!t) return;
+      const k = t.dataset.t;
+      if (k === "rot") turnPiece(R.rotateT);
+      else if (k === "flip") turnPiece(R.flipT);
+      else { S.pos = null; S.anchor = null; S.options = []; S.optIdx = 0; S.note = null; renderGame(); }
+    };
     $("#zoomBtn").onclick = () => setZoom(!zoomed);
     wirePinch($("#bscroll"));
     $("#rulesBtn").onclick = showRules;
@@ -722,29 +713,6 @@ function renderBoard() {
     }
     if (cls !== boardCls[i]) { boardCells[i].className = cls; boardCls[i] = cls; }
   }
-  renderPvTools(cells);
-}
-
-// Rotate (top-left), mirror (top-right), remove (bottom-left) and put (bottom-right),
-// just outside the corners of the piece, kept inside the board.
-function renderPvTools(cells) {
-  const board = $("#board"), tools = board && board.querySelector(".pvtools");
-  if (!tools) return;
-  const show = !!cells && myTurn() && !S.sending;
-  tools.hidden = !show;
-  if (!show) return;
-  const inner = board.clientWidth, cell = inner / R.SIZE;
-  const rs = cells.map((x) => x[0]), cs = cells.map((x) => x[1]);
-  const x0 = Math.min(...cs) * cell, x1 = (Math.max(...cs) + 1) * cell;
-  const y0 = Math.min(...rs) * cell, y1 = (Math.max(...rs) + 1) * cell;
-  const B = Math.round(Math.max(30, Math.min(44, cell * 1.5)));
-  const clamp = (v) => Math.max(0, Math.min(inner - B, v));
-  const place = (sel, x, y) => { const b = tools.querySelector(sel); b.style.cssText = `width:${B}px;height:${B}px;left:${clamp(x)}px;top:${clamp(y)}px;font-size:${Math.round(B * 0.5)}px`; };
-  place(".rot", x0 - B, y0 - B);
-  place(".flip", x1, y0 - B);
-  place(".rm", x0 - B, y1);
-  place(".put", x1, y1);
-  tools.querySelector(".put").hidden = previewError() !== null;
 }
 
 function note(text, kind) { S.note = text; S.noteKind = kind || ""; }
@@ -775,6 +743,10 @@ function renderControls() {
   const ready = myTurn() && !S.sending && !!S.pos && previewError() === null;
   $("#ok").classList.toggle("off", !ready);
   $("#ok").disabled = !ready;
+  // Rotate, mirror and take back show once the piece is on the board.
+  const placed = myTurn() && !S.sending && !!S.pos;
+  $("#pvbar").hidden = !placed;
+  $("#msg").classList.toggle("squeeze", placed && !previewError());
 }
 
 // Upright phones: the board gets whatever height is left after everything else,
@@ -803,14 +775,13 @@ function fitBoard() {
   if (!canZoom) zoomed = false;
   const zb = $("#zoomBtn");
   zb.hidden = !canZoom;
-  zb.textContent = zoomed ? "－" : "＋";
+  zb.innerHTML = zoomed ? ZOOM_OUT_ICON : ZOOM_IN_ICON;
   zb.setAttribute("aria-label", zoomed ? T.zoomOut : T.zoomIn);
   zb.classList.toggle("on", zoomed);
   scroller.classList.toggle("zoomed", zoomed);
   scroller.style.width = scroller.style.height = zoomed ? base + "px" : "";
   board.style.width = zoomed ? Math.round(base * ZOOM) + "px" : PHONE_UPRIGHT.matches && !ended ? base + "px" : "";
   if (zoomed) { scroller.scrollLeft = keepX; scroller.scrollTop = keepY; }
-  renderPvTools(previewCells());
 }
 addEventListener("resize", () => fitBoard());
 PHONE_UPRIGHT.addEventListener?.("change", () => fitBoard());
