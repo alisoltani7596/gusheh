@@ -2,23 +2,33 @@
 // (at most 4 people, so at most 3 connections each). The voice goes directly between
 // phones when the network allows it, otherwise through Cloudflare's relay server.
 // The game server only passes the call-setup messages along.
+//
+// To keep relay data (and cost) as low as possible:
+// - the mic is off unless the player turns it on, and nothing is sent while it is off
+//   (the sender carries no track at all, not even silence);
+// - it turns itself off after 20 seconds without talking;
+// - voice is sent at a low bitrate, with silence suppression while the mic is on.
 
 const STUN = [{ urls: "stun:stun.cloudflare.com:3478" }, { urls: "stun:stun.l.google.com:19302" }];
 
+const AUTO_OFF_MS = 20000;
+const MAX_BITRATE = 20000; // bits per second, plenty for speech
+
 export const voice = {
-  on: false,        // in the voice chat
+  on: false,        // connected to the voice chat (can hear others)
   joining: false,
-  muted: false,
+  mic: false,       // your voice is being sent
   error: null,      // "mic" | "net" | "full"
   speaking: new Set(), // seats talking right now (yours included)
   connected: new Set(), // seats you can hear
   onchange: () => {},
+  onevent: () => {}, // "auto-off" | "muted-talk"
 };
 
 let api = "", code = "", mySeat = null, myName = "";
 let ws = null, stream = null, relay = [], keepTimer = null, retryTimer = null, levelTimer = null, ctx = null;
 const peers = new Map(); // id -> { pc, seat, name, audio, analyser, queue: [] }
-let localAnalyser = null;
+let localAnalyser = null, lastLoud = 0, lastMutedTalk = 0;
 
 const changed = () => { try { voice.onchange(); } catch {} };
 
@@ -42,8 +52,9 @@ export async function joinVoice(apiBase, roomCode, seat, name) {
     const r = await fetch(`${api}/api/voice/${code}/ice`, { cache: "no-store" });
     relay = (await r.json()).iceServers || [];
   } catch { relay = []; }
-  voice.on = true; voice.joining = false; voice.muted = false;
+  voice.on = true; voice.joining = false;
   openSocket();
+  setMic(true);
   levelTimer = setInterval(updateLevels, 150);
   changed();
   return true;
@@ -60,9 +71,13 @@ export function leaveVoice() {
   changed();
 }
 
-export function setMuted(m) {
-  voice.muted = m;
-  if (stream) stream.getAudioTracks().forEach((t) => (t.enabled = !m));
+// Mic on: your voice goes to everyone. Off: nothing is sent, but you still hear the others,
+// and the mic keeps listening on the phone only, to tell you when you talk while it is off.
+export function setMic(on) {
+  voice.mic = !!on && !!stream;
+  lastLoud = Date.now();
+  const track = voice.mic ? stream.getAudioTracks()[0] : null;
+  for (const p of peers.values()) if (p.sender) p.sender.replaceTrack(track).catch(() => {});
   changed();
 }
 
@@ -109,7 +124,10 @@ function makePeer(info, offerer) {
   const pc = new RTCPeerConnection({ iceServers: STUN.concat(relay) });
   const p = { pc, seat: info.seat, name: info.name, audio: null, analyser: null, queue: [], offerer };
   peers.set(info.id, p);
-  if (stream) stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+  if (stream) {
+    p.sender = pc.addTransceiver("audio", { direction: "sendrecv", streams: [stream] }).sender;
+    p.sender.replaceTrack(voice.mic ? stream.getAudioTracks()[0] : null).catch(() => {});
+  }
   pc.onicecandidate = (e) => { if (e.candidate) send({ type: "ice", to: info.id, c: e.candidate }); };
   pc.ontrack = (e) => {
     const s = e.streams[0] || new MediaStream([e.track]);
@@ -124,7 +142,7 @@ function makePeer(info, offerer) {
   };
   pc.onconnectionstatechange = () => {
     const st = pc.connectionState;
-    if (st === "connected") voice.connected.add(p.seat);
+    if (st === "connected") { voice.connected.add(p.seat); limitBitrate(p.sender); }
     else voice.connected.delete(p.seat);
     // A connection that broke: the caller tries again from scratch.
     if (st === "failed" && offerer && peers.get(info.id) === p) setTimeout(() => voice.on && makePeer(info, true), 1000);
@@ -132,7 +150,7 @@ function makePeer(info, offerer) {
   };
   if (offerer) {
     pc.createOffer()
-      .then((o) => pc.setLocalDescription(o))
+      .then((o) => pc.setLocalDescription({ type: o.type, sdp: lowBitrate(o.sdp) }))
       .then(() => send({ type: "sdp", to: info.id, sdp: pc.localDescription }))
       .catch(() => {});
   }
@@ -150,7 +168,8 @@ async function onSdp(from, sdp) {
     for (const c of p.queue) p.pc.addIceCandidate(c).catch(() => {});
     p.queue = [];
     if (sdp.type === "offer") {
-      await p.pc.setLocalDescription(await p.pc.createAnswer());
+      const a = await p.pc.createAnswer();
+      await p.pc.setLocalDescription({ type: a.type, sdp: lowBitrate(a.sdp) });
       send({ type: "sdp", to: from, sdp: p.pc.localDescription });
     }
   } catch {}
@@ -164,6 +183,24 @@ function dropPeer(id) {
   if (p.audio) { p.audio.srcObject = null; p.audio.remove(); }
   voice.connected.delete(p.seat); voice.speaking.delete(p.seat);
   changed();
+}
+
+// Ask for a low speech bitrate and silence suppression (DTX) in the call setup.
+function lowBitrate(sdp) {
+  const m = sdp.match(/a=rtpmap:(\d+) opus\/48000/i);
+  if (!m) return sdp;
+  const pt = m[1];
+  return sdp.replace(new RegExp(`a=fmtp:${pt} ([^\r\n]*)`), (line, params) =>
+    `a=fmtp:${pt} ${params.replace(/;?(maxaveragebitrate|usedtx)=\d+/g, "")};maxaveragebitrate=${MAX_BITRATE};usedtx=1`);
+}
+function limitBitrate(sender) {
+  if (!sender || !sender.getParameters) return;
+  try {
+    const params = sender.getParameters();
+    if (!params.encodings || !params.encodings.length) params.encodings = [{}];
+    params.encodings[0].maxBitrate = MAX_BITRATE;
+    sender.setParameters(params).catch(() => {});
+  } catch {}
 }
 
 function analyse(s) {
@@ -183,8 +220,14 @@ function loud(a) {
   return m > 14;
 }
 function updateLevels() {
-  const now = new Set();
-  if (!voice.muted && loud(localAnalyser)) now.add(mySeat);
+  const now = new Set(), t = Date.now();
+  const talking = loud(localAnalyser);
+  if (talking) {
+    lastLoud = t;
+    if (voice.mic) now.add(mySeat);
+    else if (t - lastMutedTalk > 8000) { lastMutedTalk = t; try { voice.onevent("muted-talk"); } catch {} }
+  }
+  if (voice.mic && t - lastLoud > AUTO_OFF_MS) { setMic(false); try { voice.onevent("auto-off"); } catch {} }
   for (const p of peers.values()) if (p.seat !== null && loud(p.analyser)) now.add(p.seat);
   const same = now.size === voice.speaking.size && [...now].every((x) => voice.speaking.has(x));
   if (!same) { voice.speaking = now; changed(); }
