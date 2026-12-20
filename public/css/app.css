@@ -208,3 +208,17 @@ input[type=text]:focus { outline: none; border-color: var(--accent); }
   .piece { min-height: 56px; padding: 4px; }
   .piece svg { height: 44px; }
 }
+
+/* Voice chat */
+.vbtn { width: 52px; flex: none; margin: 0; padding: 0; font-size: 22px; min-height: 44px; }
+.vbtn.live { background: var(--ok); }
+.vbtn.muted { background: #f3cfc8; }
+.vbtn.invite { outline: 3px solid var(--ok); animation: pulse 1.6s ease-in-out infinite; }
+.vbtn.joining { opacity: .6; }
+.chip .mic { font-size: 11px; }
+.chip.talking { border-color: var(--ok); box-shadow: 0 0 0 3px rgba(47,143,91,.35); }
+.vlist { list-style: none; padding: 0; margin: 0 0 12px; }
+.vlist li { display: flex; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.vlist li b { flex: 1; }
+.vlist li.talking b { color: var(--ok); }
+.vlist .muted { font-size: 14px; }

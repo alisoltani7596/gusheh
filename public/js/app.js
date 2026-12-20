@@ -1,4 +1,5 @@
 import * as R from "./rules.js";
+import { voice, joinVoice, leaveVoice, setMuted } from "./voice.js";
 
 // ---------------------------------------------------------------------------
 // Setup
@@ -142,6 +143,7 @@ function setState(s) {
   if (prev && s.version < prev.version) return; // older than what we have
   S.state = s;
   S.error = null;
+  syncVoicePresence(prev, s);
   const g = s.game;
   if (g) {
     if (g.moveNo !== S.lastMoveNo) {
@@ -206,6 +208,7 @@ function myColors() { const g = game(); return g && you() !== null ? R.colorsOfS
 // ---------------------------------------------------------------------------
 function route() {
   const code = location.hash.replace(/^#\/?/, "").trim().toUpperCase();
+  if ((!code || code !== S.code) && (voice.on || voice.joining)) stopVoice();
   if (!code) { disconnect(); S.code = null; S.state = null; return renderHome(); }
   if (code !== S.code) {
     S.code = code; S.state = null; S.error = null; S.watching = false; S.lastMoveNo = -1; S.lastLogKey = "";
@@ -403,6 +406,7 @@ function renderLobby() {
     </div>
     <div class="card"><h3>بازیکن‌ها (${fa(n)} از ۴)</h3>${playersList(s, host)}
       ${host && n < 4 ? `<button class="btn" id="addBot" style="margin-top:10px">${BOT} افزودن ربات</button>` : ""}</div>
+    <div class="card" id="voiceCard">${voiceCardHTML()}</div>
     <div class="card"><h3>تنظیمات</h3>${settingsHTML(host, true)}</div>
     ${host
       ? (n < 4
@@ -422,6 +426,7 @@ function renderLobby() {
     if (res.error) { alert(errText(res.error)); btn.disabled = false; } else setState(res.state);
   });
   wireSettings(app);
+  wireVoiceCard();
   act($("#start"), { type: "start" });
   act($("#startFill"), { type: "start", fill: true });
   act($("#addBot"), { type: "addBot" });
@@ -444,6 +449,7 @@ function renderGame() {
       <div class="top">
         <div class="turnrow">
           <div id="turn" class="turn"></div>
+          <button class="btn vbtn" id="voiceBtn" aria-label="گفتگوی صوتی">🎤</button>
           <button class="btn menu" id="menuBtn" aria-label="منو">☰</button>
         </div>
         <div id="scores" class="scores"></div>
@@ -510,14 +516,17 @@ function renderGame() {
     $("#rulesBtn").onclick = showRules;
     $("#shareBtn").onclick = showShare;
     $("#setBtn").onclick = showSettings;
+    $("#voiceBtn").onclick = voiceTap;
     // On phones the footer is folded into this menu, to keep the whole game on one screen.
     $("#menuBtn").onclick = () => {
       const m = openModal(`<h2>منو</h2><div class="net" id="menuNet"></div>
+        <button class="btn" id="mVoice">🎤 گفتگوی صوتی</button>
         <button class="btn" id="mRules">قوانین بازی</button>
         <button class="btn" id="mShare">دعوت / لینک بازی</button>
         <button class="btn" id="mSet">تنظیمات</button>
         <a class="btn" href="#" id="mHome">صفحهٔ اول</a>`);
       m.querySelector("#menuNet").innerHTML = $("#net").innerHTML;
+      m.querySelector("#mVoice").onclick = showVoice;
       m.querySelector("#mRules").onclick = showRules;
       m.querySelector("#mShare").onclick = showShare;
       m.querySelector("#mSet").onclick = showSettings;
@@ -529,7 +538,98 @@ function renderGame() {
   if (!S.trayColor || !myColors().includes(S.trayColor)) S.trayColor = myColors()[0] ?? null;
   if (myTurn()) S.trayColor = g.turn;
   renderTurn(); renderScores(); renderBoard(); renderMsg(); renderControls(); renderTray(); renderNet(); renderOver();
+  renderVoice();
   fitBoard();
+}
+
+// ---------------------------------------------------------------------------
+// Voice chat
+// ---------------------------------------------------------------------------
+voice.onchange = () => {
+  if (!S.state) return;
+  if (S.state.phase === "lobby") { const c = $("#voiceCard"); if (c) { c.innerHTML = voiceCardHTML(); wireVoiceCard(); } }
+  else renderVoice();
+  const m = $("#voiceModal"); if (m) m.innerHTML = voiceModalBody();
+  if (m) wireVoiceModal();
+};
+
+const MIC_HELP = "میکروفون در دسترس نیست. وقتی مرورگر پرسید، اجازهٔ میکروفون را بدهید. اگر بازی را داخل واتساپ یا تلگرام باز کرده‌اید، آن را در کروم یا سافاری باز کنید.";
+
+async function startVoice() {
+  const s = S.state;
+  if (!s || s.you === null) return;
+  const ok = await joinVoice(API, S.code, s.you, s.players[s.you].name);
+  if (ok) post(S.code, { type: "voice", on: true }).then((r) => r.state && setState(r.state));
+  else if (voice.error === "mic") alert(MIC_HELP);
+}
+function stopVoice() {
+  const code = S.code;
+  leaveVoice();
+  if (code && S.token) post(code, { type: "voice", on: false }).then((r) => r.state && setState(r.state));
+}
+function voiceTap() {
+  if (voice.joining) return;
+  if (!voice.on) startVoice(); else showVoice();
+}
+
+let voiceSyncAt = 0;
+function syncVoicePresence(prev, s) {
+  if (s.you === null || !s.players[s.you]) return;
+  const mine = !!s.players[s.you].voice;
+  // Keep what the others see in step with what this page is really doing.
+  if (Date.now() - voiceSyncAt > 5000 && !voice.joining && mine !== voice.on) {
+    voiceSyncAt = Date.now();
+    post(S.code, { type: "voice", on: voice.on });
+  }
+  // Tell people not in the call when someone joins it.
+  if (prev && !voice.on && s.phase === "playing") {
+    s.players.forEach((p, i) => {
+      if (i !== s.you && p.voice && !(prev.players[i] && prev.players[i].voice)) note(`${esc(p.name)} وارد گفتگوی صوتی شد. برای پیوستن، دکمهٔ 🎤 را بزنید.`, "ok");
+    });
+  }
+}
+
+function voiceMembers() {
+  const s = S.state;
+  return s.players.map((p, i) => ({ p, i })).filter((x) => x.p.voice || (voice.on && x.i === s.you));
+}
+function memberLine({ p, i }) {
+  const s = S.state;
+  const talking = voice.speaking.has(i);
+  const status = i === s.you ? (voice.muted ? "میکروفون شما خاموش است" : "شما") : voice.on ? (voice.connected.has(i) ? "وصل" : "در حال وصل شدن…") : "";
+  return `<li class="${talking ? "talking" : ""}"><span class="mic">${talking ? "🔊" : "🎤"}</span><b>${esc(p.name)}</b><span class="muted">${status}</span></li>`;
+}
+function voiceCardHTML() {
+  const s = S.state, members = voiceMembers();
+  const list = members.length ? `<ul class="vlist">${members.map(memberLine).join("")}</ul>` : `<p class="muted">هنوز کسی در گفتگوی صوتی نیست.</p>`;
+  const btns = voice.on
+    ? `<div class="row"><button class="btn" id="vMute">${voice.muted ? "🎤 روشن کردن میکروفون" : "🔇 خاموش کردن میکروفون"}</button><button class="btn" id="vLeave">خروج از گفتگو</button></div>`
+    : `<button class="btn primary" id="vJoin" ${voice.joining ? "disabled" : ""}>${voice.joining ? "در حال وصل شدن…" : "🎤 ورود به گفتگوی صوتی"}</button>`;
+  return `<h3>گفتگوی صوتی</h3>${list}${s.you === null ? "" : btns}
+    ${voice.error === "net" ? `<p class="muted">اتصال صدا قطع شد؛ دوباره وصل می‌شویم…</p>` : ""}`;
+}
+function wireVoiceCard(root = document) {
+  const j = root.querySelector("#vJoin"), mu = root.querySelector("#vMute"), l = root.querySelector("#vLeave");
+  if (j) j.onclick = startVoice;
+  if (mu) mu.onclick = () => setMuted(!voice.muted);
+  if (l) l.onclick = stopVoice;
+}
+function voiceModalBody() { return voiceCardHTML(); }
+function wireVoiceModal() { wireVoiceCard($("#voiceModal")); }
+function showVoice() {
+  openModal(`<div id="voiceModal">${voiceModalBody()}</div>`);
+  wireVoiceModal();
+}
+
+function renderVoice() {
+  const b = $("#voiceBtn");
+  if (!b || !S.state) return;
+  const s = S.state;
+  const others = s.players.some((p, i) => i !== s.you && p.voice);
+  b.className = "btn vbtn" + (voice.on ? (voice.muted ? " muted" : " live") : others ? " invite" : "") + (voice.joining ? " joining" : "");
+  b.textContent = voice.joining ? "…" : voice.on && voice.muted ? "🔇" : "🎤";
+  b.style.display = s.you === null ? "none" : "";
+  app.querySelectorAll(".chip[data-seat]").forEach((c) => c.classList.toggle("talking", voice.speaking.has(+c.dataset.seat)));
 }
 
 function showSettings() { const m = openModal(`<h2>تنظیمات</h2>${settingsHTML(you() === 0, false)}`); wireSettings(m); }
@@ -571,10 +671,10 @@ function renderScores() {
   $("#scores").innerHTML = s.players.map((p, i) => {
     const cols = R.colorsOfSeat(g.playerCount, i);
     const active = !g.over && g.controller === i;
-    return `<div class="chip${active ? " active" : ""}">
+    return `<div class="chip${active ? " active" : ""}${p.voice ? " invoice" : ""}" data-seat="${i}">
       <span class="cols">${cols.map((c) => `<span class="dot" style="background:var(--c${c})"></span>`).join("")}</span>
       <span class="nm">${p.bot ? `<span class="botmark">${BOT} </span>` : ""}${esc(p.name)}<span class="extra">${p.bot ? " " + botLabel(p) : ""}${i === s.you ? " (شما)" : ""}</span></span>
-      <span class="sc">${num(g.scores[i])}</span>
+      <span class="sc">${num(g.scores[i])}${p.voice ? ` <span class="mic" aria-label="در گفتگوی صوتی">🎤</span>` : ""}</span>
       ${p.bot ? "" : `<span class="dot ${p.online ? "online" : "offline"}" style="width:8px;height:8px"></span>`}
     </div>`;
   }).join("");

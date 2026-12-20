@@ -32,6 +32,7 @@ export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.lastSeen = new Map(); // seat -> ms (in memory only; fine to lose on eviction)
+    this.voiceSeats = new Set(); // seats in the voice chat (in memory; the page re-announces itself)
     ctx.blockConcurrencyWhile(async () => {
       this.room = (await ctx.storage.get("room")) || null;
     });
@@ -135,7 +136,7 @@ export class Room extends DurableObject {
       version: r.version,
       phase: r.phase,
       you: seat,
-      players: r.players.map((p, i) => ({ name: p.name, bot: !!p.bot, level: p.bot ? p.level || r.botLevel || "medium" : undefined, online: this.isOnline(i) })),
+      players: r.players.map((p, i) => ({ name: p.name, bot: !!p.bot, level: p.bot ? p.level || r.botLevel || "medium" : undefined, online: this.isOnline(i), voice: !p.bot && this.voiceSeats.has(i) && this.isOnline(i) })),
       game: g && {
         playerCount: g.playerCount,
         board: g.board,
@@ -344,6 +345,14 @@ export class Room extends DurableObject {
         return { ok: true };
       }
 
+      // Who is in the voice chat, so the others see it and can join.
+      case "voice": {
+        if (seat === null) return { error: "not-player" };
+        if (body.on) this.voiceSeats.add(seat); else this.voiceSeats.delete(seat);
+        this.broadcast();
+        return { ok: true };
+      }
+
       case "rematch": {
         if (seat !== 0) return { error: "host-only" };
         if (r.phase !== "over") return { error: "not-over" };
@@ -427,6 +436,8 @@ export class Pinger extends DurableObject {
 export class Sig extends DurableObject {
   async fetch(request) {
     if (request.headers.get("Upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
+    const url = new URL(request.url);
+    if (url.searchParams.get("mesh") === "1") return this.joinGroup(url);
     const others = this.ctx.getWebSockets();
     if (others.length >= 2) return json({ error: "full" }, 409);
     const [client, server] = Object.values(new WebSocketPair());
@@ -435,15 +446,45 @@ export class Sig extends DurableObject {
     for (const ws of others) try { ws.send(JSON.stringify({ type: "peer-joined" })); } catch {}
     return new Response(null, { status: 101, webSocket: client });
   }
+  // Game voice chat: up to 4 people, each connects to each of the others.
+  // Messages carry "to"; the relay adds "from" and passes them to that one person.
+  joinGroup(url) {
+    const others = this.ctx.getWebSockets();
+    if (others.length >= 4) return json({ error: "full" }, 409);
+    const me = {
+      id: crypto.randomUUID().slice(0, 8),
+      seat: Number(url.searchParams.get("seat")),
+      name: (url.searchParams.get("name") || "").slice(0, 20),
+    };
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment(me);
+    const peers = others.map((o) => o.deserializeAttachment()).filter((a) => a && a.id);
+    server.send(JSON.stringify({ type: "hello", id: me.id, peers }));
+    for (const o of others) try { o.send(JSON.stringify({ type: "peer-joined", peer: me })); } catch {}
+    return new Response(null, { status: 101, webSocket: client });
+  }
   async webSocketMessage(ws, message) {
     if (typeof message !== "string" || message.length > 20000) return;
     let msg;
     try { msg = JSON.parse(message); } catch { return; }
     if (msg.type === "ping") { ws.send(JSON.stringify({ type: "pong" })); return; }
+    const me = ws.deserializeAttachment();
+    if (me && me.id) {
+      // Group mode: deliver to the one addressed person.
+      msg.from = me.id;
+      for (const o of this.ctx.getWebSockets()) {
+        const a = o.deserializeAttachment();
+        if (o !== ws && a && a.id === msg.to) try { o.send(JSON.stringify(msg)); } catch {}
+      }
+      return;
+    }
     for (const o of this.ctx.getWebSockets()) if (o !== ws) try { o.send(message); } catch {}
   }
   async webSocketClose(ws, code) {
-    for (const o of this.ctx.getWebSockets()) if (o !== ws) try { o.send(JSON.stringify({ type: "peer-left" })); } catch {}
+    const me = ws.deserializeAttachment();
+    const note = JSON.stringify(me && me.id ? { type: "peer-left", id: me.id } : { type: "peer-left" });
+    for (const o of this.ctx.getWebSockets()) if (o !== ws) try { o.send(note); } catch {}
     try { ws.close(code, "bye"); } catch {}
   }
 }
@@ -510,7 +551,8 @@ async function route(request, env) {
   if (parts[1] === "voice" && parts.length === 3) {
     const code = parts[2].toUpperCase();
     if (!CODE_RE.test(code)) return json({ error: "bad-code" }, 400);
-    return env.SIG.get(env.SIG.idFromName("voice:" + code)).fetch(request);
+    const group = url.searchParams.get("mesh") === "1";
+    return env.SIG.get(env.SIG.idFromName((group ? "game:" : "voice:") + code)).fetch(request);
   }
 
   // POST /api/rooms -> create a room
