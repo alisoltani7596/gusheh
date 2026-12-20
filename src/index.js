@@ -19,7 +19,7 @@ export class Pinger extends DurableObject {
       await this.ctx.storage.put("polls", n);
       return Response.json(
         { pong: true, polls: n, colo: request.cf?.colo || null, t: Date.now() },
-        { headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } }
+        { headers: { "Cache-Control": "no-store" } }
       );
     }
 
@@ -43,12 +43,27 @@ export class Pinger extends DurableObject {
   }
 }
 
+// The test page may also be served from GitHub Pages.
+const ALLOWED_ORIGINS = ["https://alisoltani7596.github.io"];
+
+function cors(request, response) {
+  const origin = request.headers.get("Origin");
+  if (!origin || !ALLOWED_ORIGINS.includes(origin) || response.status === 101) return response;
+  const r = new Response(response.body, response);
+  r.headers.set("Access-Control-Allow-Origin", origin);
+  r.headers.set("Vary", "Origin");
+  return r;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/")) {
+      if (request.method === "OPTIONS") {
+        return cors(request, new Response(null, { status: 204, headers: { "Access-Control-Allow-Methods": "GET", "Access-Control-Max-Age": "86400" } }));
+      }
       const stub = env.PINGER.get(env.PINGER.idFromName("connectivity-test"));
-      return stub.fetch(request);
+      return cors(request, await stub.fetch(request));
     }
     return env.ASSETS.fetch(request);
   },
