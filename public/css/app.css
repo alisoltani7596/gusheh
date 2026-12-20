@@ -303,3 +303,9 @@ html[lang="en"] body { font-family: system-ui, -apple-system, "Segoe UI", Roboto
 .piece .rotmark { top: -6px; inset-inline-start: -6px; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: #e07a00; color: #fff; font-size: 14px; font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
 .piece .rotmark svg { width: 14px; height: 14px; max-width: none; }
 .zoombtn svg { display: block; margin: auto; }
+/* Arrows around the piece being placed */
+.nudges { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.nudges[hidden], .nudge[hidden] { display: none; }
+.nudge { position: absolute; pointer-events: auto; display: grid; place-items: center; padding: 0; margin: 0; border: 2px solid #fff; border-radius: 50%; background: rgba(46, 38, 32, .82); color: #fff; line-height: 1; box-shadow: 0 1px 4px rgba(0,0,0,.3); cursor: pointer; font-family: system-ui, sans-serif; }
+.nudge:active { transform: scale(.9); }
+.board { position: relative; }
