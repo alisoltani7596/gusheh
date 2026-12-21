@@ -1,6 +1,7 @@
 import * as R from "./rules.js";
-import { T, LANG, digits, langSwitchHTML, wireLangSwitch } from "./i18n.js?v=17";
+import { T, LANG, digits, langSwitchHTML, wireLangSwitch } from "./i18n.js?v=18";
 import { voice, joinVoice, leaveVoice, setMic } from "./voice.js?v=13";
+import { sfx, soundOn, setSound } from "./sfx.js?v=1";
 
 // ---------------------------------------------------------------------------
 // Setup
@@ -150,11 +151,22 @@ function setState(s) {
       const logKey = JSON.stringify(g.log);
       if (S.lastLogKey && logKey !== S.lastLogKey && g.log.length) {
         const e = g.log[g.log.length - 1];
-        if (e.type === "out" && !g.over) note(T.colorOut(COLOR_NAMES[e.color]), "");
+        if (e.type === "out" && !g.over) { note(T.colorOut(COLOR_NAMES[e.color]), ""); setTimeout(sfx.out, 350); }
+      }
+      // A piece just landed: let it drop in, with a clack, and float the points it earned.
+      const pg = prev && prev.game;
+      if (pg && g.lastMove && (!pg.lastMove || pg.lastMove.moveNo !== g.lastMove.moveNo) && (prev.round || 1) === (s.round || 1)) {
+        S.dropAt = Date.now();
+        sfx.place();
+        S.gains = { v: g.scores.map((v, i) => v - (pg.scores[i] ?? v)), at: Date.now() };
+        if (g.over && !pg.over) {
+          const best = Math.max(...g.scores);
+          setTimeout(s.you !== null && g.scores[s.you] === best ? sfx.win : sfx.end, 450);
+        }
       }
       S.lastLogKey = logKey;
       const wasMine = prev && prev.game && !prev.game.over && prev.game.controller === prev.you;
-      if (myTurn() && !wasMine && S.lastMoveNo !== -1) { try { navigator.vibrate && navigator.vibrate([120, 80, 120]); } catch {} }
+      if (myTurn() && !wasMine && S.lastMoveNo !== -1) { try { navigator.vibrate && navigator.vibrate([120, 80, 120]); } catch {} setTimeout(sfx.turn, 500); }
       S.lastMoveNo = g.moveNo;
     }
   }
@@ -503,6 +515,7 @@ function renderGame() {
           <button class="btn small" id="rulesBtn">${T.rules}</button>
           <button class="btn small" id="shareBtn">${T.link}</button>
           <button class="btn small" id="setBtn">${T.settings}</button>
+          <button class="btn small" id="soundBtn"></button>
           <a class="btn small" href="#">${T.home}</a>
         </div>
       </div>
@@ -550,6 +563,11 @@ function renderGame() {
     $("#rulesBtn").onclick = showRules;
     $("#shareBtn").onclick = showShare;
     $("#setBtn").onclick = showSettings;
+    const soundLabel = () => `${soundOn() ? "🔊" : "🔇"} ${T.sounds}: ${soundOn() ? T.on : T.off}`;
+    const shortLabel = () => `${soundOn() ? "🔊" : "🔇"} ${T.sounds}`;
+    const toggleSound = (e) => { setSound(!soundOn()); e.currentTarget.textContent = e.currentTarget.id === "soundBtn" ? shortLabel() : soundLabel(); $("#soundBtn").textContent = shortLabel(); sfx.tick(); };
+    $("#soundBtn").textContent = shortLabel();
+    $("#soundBtn").onclick = toggleSound;
     $("#voiceBtn").onclick = voiceTap;
     // On phones the footer is folded into this menu, to keep the whole game on one screen.
     $("#menuBtn").onclick = () => {
@@ -557,7 +575,9 @@ function renderGame() {
         <button class="btn" id="mRules">${T.rules}</button>
         <button class="btn" id="mShare">${T.gameLink}</button>
         <button class="btn" id="mSet">${T.settings}</button>
+        <button class="btn" id="mSound">${soundLabel()}</button>
         <a class="btn" href="#" id="mHome">${T.home}</a>`);
+      m.querySelector("#mSound").onclick = toggleSound;
       m.querySelector("#menuNet").innerHTML = $("#net").innerHTML;
       m.querySelector("#mRules").onclick = showRules;
       m.querySelector("#mShare").onclick = showShare;
@@ -673,8 +693,12 @@ function renderTurn() {
       : `<span class="sw" style="background:var(--c${color})"></span><div>${T.turnOf(esc(seatName(ctrl)))}<small>${colorTxt}${online ? "" : " · " + T.offline}</small></div>`;
 }
 
+const reduceMotion = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 function renderScores() {
   const g = game(), s = S.state;
+  // Redrawn mid-float by a second update? Carry on from where it was.
+  const ga = S.gains && Date.now() - S.gains.at < 1300 ? S.gains : null;
+  const gains = ga && ga.v, gainDelay = ga ? Date.now() - ga.at : 0;
   $("#scores").style.setProperty("--np", s.players.length);
   $("#scores").innerHTML = s.players.map((p, i) => {
     const cols = R.colorsOfSeat(g.playerCount, i);
@@ -682,7 +706,7 @@ function renderScores() {
     return `<div class="chip${active ? " active" : ""}${p.voice ? " invoice" : ""}" data-seat="${i}">
       <span class="cols">${cols.map((c) => `<span class="dot" style="background:var(--c${c})"></span>`).join("")}</span>
       <span class="nm">${p.bot ? `<span class="botmark">${BOT} </span>` : ""}${esc(pname(p))}<span class="extra">${p.bot ? " " + botLabel(p) : ""}${i === s.you ? " " + T.you : ""}</span></span>
-      <span class="sc">${num(g.scores[i])}${p.voice ? ` <span class="mic" aria-label="${T.micOn}">🎤</span>` : ""}</span>
+      <span class="sc">${num(g.scores[i])}${gains && gains[i] > 0 && !reduceMotion() ? `<span class="gain" dir="ltr" style="animation-delay:-${gainDelay}ms">+${fa(gains[i])}</span>` : ""}${p.voice ? ` <span class="mic" aria-label="${T.micOn}">🎤</span>` : ""}</span>
       ${p.bot ? "" : `<span class="dot ${p.online ? "online" : "offline"}" style="width:8px;height:8px"></span>`}
     </div>`;
   }).join("");
@@ -723,6 +747,15 @@ function renderBoard() {
       if (hl.has(i)) cls += " " + hl.get(i);
     }
     if (cls !== boardCls[i]) { boardCells[i].className = cls; boardCls[i] = cls; }
+  }
+  // The piece that just landed drops in, square by square.
+  if (S.dropAt && Date.now() - S.dropAt < 400 && g.lastMove && !reduceMotion()) {
+    S.dropAt = 0;
+    g.lastMove.cells.forEach(([r, c], k) => {
+      const el = boardCells[R.idx(r, c)];
+      el.animate([{ transform: "scale(1.6)", opacity: 0, zIndex: 3 }, { transform: "scale(.92)", opacity: 1, zIndex: 3, offset: 0.7 }, { transform: "scale(1)", zIndex: 3 }],
+        { duration: 380, delay: k * 35, easing: "cubic-bezier(.3,.7,.4,1)", fill: "backwards" });
+    });
   }
   renderNudges(cells);
 }
@@ -986,6 +1019,7 @@ function selectPiece(p) {
   S.note = null;
   S.sel = { piece: p, orient: 0 };
   S.pos = null; S.anchor = null; S.options = [];
+  sfx.tick();
   renderGame();
 }
 
@@ -1014,6 +1048,7 @@ function turnPiece(fn) {
   if (!S.sel || !myTurn()) return;
   S.note = null;
   S.sel = { ...S.sel, orient: fn(S.sel.orient) };
+  sfx.tick();
   const g = game(), color = curColor(), first = R.isFirst(g, color);
   if (S.anchor) {
     const [r, c] = S.anchor;
