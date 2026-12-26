@@ -449,27 +449,58 @@ export class Sig extends DurableObject {
   // Game voice chat: up to 4 people, each connects to each of the others.
   // Messages carry "to"; the relay adds "from" and passes them to that one person.
   joinGroup(url) {
-    const others = this.ctx.getWebSockets();
-    if (others.length >= 4) return json({ error: "full" }, 409);
+    const device = (url.searchParams.get("device") || "").slice(0, 40);
+    let others = this.ctx.getWebSockets().filter((o) => o.readyState === 1);
+    // Phones that slept or reloaded leave dead connections behind. Free the place of this
+    // same device, and when the call looks full, of anyone who stopped pinging.
+    const evict = (o, code) => {
+      const a = o.deserializeAttachment();
+      others = others.filter((x) => x !== o);
+      for (const x of others) try { x.send(JSON.stringify({ type: "peer-left", id: a && a.id })); } catch {}
+      try { o.close(code, "replaced"); } catch {}
+    };
+    for (const o of [...others]) {
+      const a = o.deserializeAttachment();
+      if (device && a && a.device === device) evict(o, 4001);
+    }
+    if (others.length >= 4) for (const o of [...others]) {
+      const a = o.deserializeAttachment();
+      if (Date.now() - ((a && a.seen) || 0) > 90000) evict(o, 4002);
+    }
+    if (others.length >= 4) {
+      // Accept first: a refused WebSocket cannot tell the page why.
+      const [c, sv] = Object.values(new WebSocketPair());
+      sv.accept();
+      sv.send(JSON.stringify({ error: "full" }));
+      sv.close(4003, "full");
+      return new Response(null, { status: 101, webSocket: c });
+    }
     const me = {
+      device,
+      seen: Date.now(),
       id: crypto.randomUUID().slice(0, 8),
       seat: Number(url.searchParams.get("seat")),
       name: (url.searchParams.get("name") || "").slice(0, 20),
     };
+    const pub = ({ id, seat, name }) => ({ id, seat, name });
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment(me);
-    const peers = others.map((o) => o.deserializeAttachment()).filter((a) => a && a.id);
+    const peers = others.map((o) => o.deserializeAttachment()).filter((a) => a && a.id).map(pub);
     server.send(JSON.stringify({ type: "hello", id: me.id, peers }));
-    for (const o of others) try { o.send(JSON.stringify({ type: "peer-joined", peer: me })); } catch {}
+    for (const o of others) try { o.send(JSON.stringify({ type: "peer-joined", peer: pub(me) })); } catch {}
     return new Response(null, { status: 101, webSocket: client });
   }
   async webSocketMessage(ws, message) {
     if (typeof message !== "string" || message.length > 20000) return;
     let msg;
     try { msg = JSON.parse(message); } catch { return; }
-    if (msg.type === "ping") { ws.send(JSON.stringify({ type: "pong" })); return; }
     const me = ws.deserializeAttachment();
+    if (msg.type === "ping") {
+      if (me && me.id) ws.serializeAttachment({ ...me, seen: Date.now() });
+      ws.send(JSON.stringify({ type: "pong" }));
+      return;
+    }
     if (me && me.id) {
       // Group mode: deliver to the one addressed person.
       msg.from = me.id;

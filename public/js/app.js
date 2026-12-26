@@ -1,6 +1,6 @@
 import * as R from "./rules.js";
-import { T, LANG, digits, langSwitchHTML, wireLangSwitch } from "./i18n.js?v=18";
-import { voice, joinVoice, leaveVoice, setMic } from "./voice.js?v=13";
+import { T, LANG, digits, langSwitchHTML, wireLangSwitch } from "./i18n.js?v=19";
+import { voice, joinVoice, leaveVoice, setMic } from "./voice.js?v=14";
 import { sfx, soundOn, setSound } from "./sfx.js?v=1";
 
 // ---------------------------------------------------------------------------
@@ -601,18 +601,24 @@ voice.onchange = () => renderVoice();
 voice.onevent = (e) => {
   if (e === "auto-off") { toast(T.micOff); syncMyVoice(); }
   if (e === "muted-talk") toast(T.mutedTalk);
+  if (e === "mic-lost") { toast(T.micLost); syncMyVoice(); }
+  if (e === "no-link") toast(T.noLink);
+  if (e === "full") { toast(T.voiceFull); syncMyVoice(); }
+  if (e === "elsewhere") toast(T.voiceElsewhere);
 };
 
-const MIC_HELP = T.micHelp;
-
 // One button: mic on / off. The first tap also connects to the voice chat.
+function micAlert() {
+  const text = { mic: T.micHelp, "mic-busy": T.micBusy, "mic-none": T.micNone }[voice.error];
+  if (text) alert(text);
+}
 async function voiceTap() {
   const s = S.state;
   if (!s || s.you === null || voice.joining) return;
   if (!voice.on) {
     const ok = await joinVoice(API, S.code, s.you, s.players[s.you].name);
-    if (!ok) { if (voice.error === "mic") alert(MIC_HELP); return; }
-  } else setMic(!voice.mic);
+    if (!ok) return micAlert();
+  } else if (!(await setMic(!voice.mic))) micAlert();
   syncMyVoice();
 }
 function stopVoice() {
